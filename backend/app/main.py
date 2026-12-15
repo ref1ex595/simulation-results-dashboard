@@ -12,14 +12,12 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import schemas, services
 from .config import REPO_ROOT, default_database_url, default_input_dir
 from .db import init_db, make_engine
 from .ingest import InputDirectoryError, sync
-from .models import SourceFile
 
 
 def create_app(database_url: str | None = None, input_dir: Path | None = None,
@@ -73,11 +71,7 @@ def create_app(database_url: str | None = None, input_dir: Path | None = None,
 
     @app.get("/api/import/files", response_model=list[schemas.SourceFileOut])
     def source_files(session: Session = Depends(get_session)):
-        rows = session.scalars(select(SourceFile).order_by(SourceFile.rel_path))
-        return [schemas.SourceFileOut(
-            file=s.rel_path, revision=s.revision_name, project=s.project_name, status=s.status,
-            message=s.message, last_checked_at=services._utc(s.last_checked_at),
-            last_imported_at=services._utc(s.last_imported_at)) for s in rows]
+        return services.list_source_files(session)
 
     # ----- projects, revisions, results -----
     @app.get("/api/projects", response_model=list[schemas.ProjectOverview])
@@ -105,7 +99,7 @@ def create_app(database_url: str | None = None, input_dir: Path | None = None,
     # ----- demands -----
     @app.get("/api/demands", response_model=list[schemas.DemandOut])
     def demands(status: schemas.DemandStatus | None = None, project: str | None = None,
-                latest_status: str | None = Query(None, description="PASS, FAIL or INCONCLUSIVE"),
+                latest_status: schemas.ResultStatus | None = Query(None, description="PASS, FAIL or INCONCLUSIVE"),
                 origin_revision: str | None = None,
                 session: Session = Depends(get_session)):
         return services.list_demands(session, status, project, latest_status, origin_revision)

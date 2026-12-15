@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -118,6 +118,11 @@ DEMAND_STATUSES = ("Open", "In Progress", "Resolved")
 
 class Demand(Base):
     __tablename__ = "demands"
+    # At most one active (not Resolved) demand per originating finding, enforced by the database.
+    __table_args__ = (
+        Index("uq_active_demand_per_origin", "origin_result_id", unique=True,
+              sqlite_where=text("status != 'Resolved'"), postgresql_where=text("status != 'Resolved'")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))

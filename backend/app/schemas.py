@@ -7,11 +7,14 @@ interactive docs at /docs. Every number carries its unit in its name (_mm, _hz).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 DemandStatus = Literal["Open", "In Progress", "Resolved"]
+ResultStatus = Literal["PASS", "FAIL", "INCONCLUSIVE"]
+# Spaces are trimmed before the length check, so "     " is rejected rather than stored as empty.
+Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)]
 
 
 class CriterionOut(BaseModel):
@@ -141,13 +144,14 @@ class DemandOut(BaseModel):
 
 class DemandCreate(BaseModel):
     project: str = Field(min_length=1)
-    description: str = Field(min_length=3, max_length=2000)
+    description: Description
     # Give a revision to raise the demand from that revision's finding; leave it out for a manual demand.
-    revision: str | None = None
+    # An empty string is an error, not a silent switch to a manual demand.
+    revision: str | None = Field(default=None, min_length=1)
 
 
 class DemandUpdate(BaseModel):
-    description: str | None = Field(default=None, min_length=3, max_length=2000)
+    description: Description | None = None
     status: DemandStatus | None = None
 
 
@@ -176,5 +180,7 @@ class SourceFileOut(BaseModel):
     project: str | None
     status: str
     message: str | None
+    problems: list[str] = Field(description="validation problems when status is 'error'")
+    has_stored_result: bool = Field(description="an earlier valid version of this file is stored and shown")
     last_checked_at: datetime
     last_imported_at: datetime | None

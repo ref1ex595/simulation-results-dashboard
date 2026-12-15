@@ -185,16 +185,28 @@ def sync(session: Session, input_dir: Path, criterion: Criterion = CRITERION) ->
             outcome.problems = [source.message]
             continue
 
+        if not re.search(r"\d", found.revision):
+            outcome.warnings.append(
+                f"Revision name '{found.revision}' has no number; revisions are ordered by name "
+                "(rev1, rev2, ..., rev10), so check that it sorts where you expect"
+            )
+
         digest = hashlib.sha256(raw).hexdigest()
-        if digest == source.sha256 and source.status in ("imported", "error"):
-            # Same bytes as last time: skip the work, but keep reporting a known problem.
-            if source.status == "imported":
-                outcome.action, outcome.message = "unchanged", "Content identical to the last import"
-                stored = _has_stored_result(session, source)
-                outcome.status = stored.status if stored else None
-            else:
-                outcome.problems = (source.message or "").split("\n")
-                outcome.message = "Unchanged since the last attempt, still invalid"
+        stored = _has_stored_result(session, source)
+        if source.status == "error" and digest == source.sha256:
+            # Same invalid bytes as last time: skip re-parsing, but keep reporting the problem.
+            outcome.problems = (source.message or "").split("\n")
+            outcome.message = "Unchanged since the last attempt, still invalid"
+            if stored is not None:
+                outcome.message += (f". Previous valid version (imported {stored.imported_at:%Y-%m-%d %H:%M} UTC) "
+                                    "is still shown")
+            continue
+        if stored is not None and stored.sha256 == digest:
+            # Same bytes as the stored data (also when a missing file comes back, or an
+            # invalid edit is reverted): nothing to re-import.
+            source.sha256, source.status, source.message = digest, "imported", None
+            outcome.action, outcome.status = "unchanged", stored.status
+            outcome.message = "Content identical to the last import"
             continue
 
         try:
@@ -203,9 +215,8 @@ def sync(session: Session, input_dir: Path, criterion: Criterion = CRITERION) ->
             source.status, source.sha256 = "error", digest
             source.message = "\n".join(exc.problems)
             outcome.problems = exc.problems
-            previous = _has_stored_result(session, source)
-            if previous is not None:
-                outcome.message = (f"Previous valid version (imported {previous.imported_at:%Y-%m-%d %H:%M} UTC) "
+            if stored is not None:
+                outcome.message = (f"Previous valid version (imported {stored.imported_at:%Y-%m-%d %H:%M} UTC) "
                                    "is still shown; fix the file and import again")
             continue
 
@@ -214,13 +225,18 @@ def sync(session: Session, input_dir: Path, criterion: Criterion = CRITERION) ->
         action, result = _store(session, source, found, digest, curve, criterion)
         source.sha256, source.status, source.message = digest, "imported", None
         source.last_imported_at = utcnow()
-        outcome.action, outcome.status, outcome.warnings = action, result.status, curve.warnings
+        outcome.action, outcome.status = action, result.status
+        outcome.warnings.extend(curve.warnings)
         outcome.message = result.reason
 
     for source in session.scalars(select(SourceFile)):
         if source.rel_path not in seen and source.status != "missing":
             source.status = "missing"
-            source.message = "File no longer in the input folder; its last imported data is kept for traceability"
+            source.message = (
+                "File no longer in the input folder; its last imported data is kept for traceability"
+                if _has_stored_result(session, source) is not None
+                else "File no longer in the input folder (it was never imported successfully)"
+            )
             source.last_checked_at = utcnow()
             report.files.append(FileOutcome(file=source.rel_path, revision=source.revision_name,
                                             project=source.project_name, action="missing", message=source.message))

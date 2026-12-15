@@ -117,7 +117,8 @@ def trend(previous_peak_mm: float | None, current_peak_mm: float | None,
     """Lower displacement is better. Compares the in-range peaks of two revisions."""
     if previous_peak_mm is None or current_peak_mm is None:
         return Trend.NOT_COMPARABLE
-    delta = current_peak_mm - previous_peak_mm
+    # Round away binary floating-point noise first: 15.05 - 15.0 is 0.05000000000000071 otherwise.
+    delta = round(current_peak_mm - previous_peak_mm, 9)
     if delta < -tolerance_mm:
         return Trend.IMPROVED
     if delta > tolerance_mm:

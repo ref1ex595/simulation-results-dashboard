@@ -31,19 +31,21 @@ Observations that shaped the design:
 5. The peak is the **highest sampled value**. I do not interpolate or fit a curve between samples. A real resonance peak can sit between two samples and be higher than both; the dashboard says on every chart that lines only join samples, and this is the first question for the expert.
 6. Ties are reported at the lowest frequency.
 7. Three outcomes, not two: **PASS**, **FAIL**, **INCONCLUSIVE**. A file whose data stops before 50 Hz, or has no samples in 0-50 Hz, cannot honestly be called a pass, because the missing part could contain a higher peak. A file can still FAIL with partial data (an exceedance is an exceedance). The supplied files all reach 200 Hz, so this never triggers on them; it is tested with made-up files.
-8. The supplied files start at 5 Hz, so 0-5 Hz is not sampled. I treat the samples given as the solver's output and do not mark this as inconclusive (otherwise every file would be). *Question for the expert.*
-9. **Lower peak = better.** "Improved / degraded / unchanged" compares the in-range peak with the previous revision (trace) or with the demand's origin (demand history). Changes of 0.05 mm or less count as unchanged: half the 0.1 mm resolution of the data. It is one constant (`TREND_TOLERANCE_MM`).
+8. **Coverage is only checked at the end of the range.** A result is inconclusive when the data stops before 50 Hz; gaps *inside* 0-50 Hz are not judged. A strict gap rule cannot be applied without domain input: the supplied files themselves jump from 5 to 21.3 Hz and from 48.3 to 60 Hz, so any simple "no gap wider than X" rule would make every supplied result inconclusive. (Raised in code review; kept as a documented limitation and an expert question.)
+9. The supplied files start at 5 Hz, so 0-5 Hz is not sampled. I treat the samples given as the solver's output and do not mark this as inconclusive (otherwise every file would be). *Question for the expert.*
+10. **Lower peak = better.** "Improved / degraded / unchanged" compares the in-range peak with the previous revision (trace) or with the demand's origin (demand history). Changes of 0.05 mm or less count as unchanged: half the 0.1 mm resolution of the data. It is one constant (`TREND_TOLERANCE_MM`). The difference is rounded before the comparison, so floating-point noise (15.05 - 15.0 = 0.05000000000000071) cannot turn "unchanged" into "degraded".
 
 **Files**
-10. Units must match exactly. A file in `[m]` is rejected with a clear message, not converted: silent conversion could hide an export mistake upstream, and an engineer should decide.
-11. Duplicate frequencies are rejected (which value is right is ambiguous). Rows out of order are sorted, with a warning in the import report.
-12. A file that disappears keeps its stored data and is reported once as `missing`: demands may point at it, so deleting it would break traceability.
-13. A file that was valid and then changes into an invalid file keeps its last valid data; the import report and the result page say the shown data is from the last valid import.
+11. Revision order comes from the folder name, compared naturally (`rev2` < `rev10`). A folder name without a number (e.g. `final`) would sort by letters and could land before `rev1`, which would hide it from demand histories, so the import report warns about such names. An explicit revision order (or a date) would remove this assumption; see questions.
+12. Units must match exactly. A file in `[m]` is rejected with a clear message, not converted: silent conversion could hide an export mistake upstream, and an engineer should decide.
+13. Duplicate frequencies are rejected (which value is right is ambiguous). Rows out of order are sorted, with a warning in the import report.
+14. A file that disappears keeps its stored data and is reported once as `missing`: demands may point at it, so deleting it would break traceability. If it comes back with the same content it is simply "unchanged".
+15. A file that was valid and then changes into an invalid file keeps its last valid data; the import report and the result page say the shown data is from the last valid import.
 
 **Demands**
-14. A demand is raised from a **finding** (a non-passing result: FAIL or INCONCLUSIVE) or manually. Raising one from a passing result is refused with a message suggesting a manual demand, since "follow up on a pass" needs its own wording.
-15. Only one open demand per originating finding (409 Conflict otherwise). A demand raised on rev1 covers rev1 and every later revision of that component, so the UI points rev2 and rev3 to it ("Tracked by demand 1, raised on rev1") instead of inviting a replacement demand for each revision. A separate demand is still possible, as a secondary action.
-16. Resolution is always manual. A later PASS updates the demand's "latest" result and shows a note ("latest result passes; resolve once the change is confirmed"), never the status.
+16. A demand is raised from a **finding** (a non-passing result: FAIL or INCONCLUSIVE) or manually. Raising one from a passing result is refused with a message suggesting a manual demand, since "follow up on a pass" needs its own wording.
+17. Only one active (not Resolved) demand per originating finding. This is enforced twice: the API answers 409 Conflict (also when reopening a resolved demand would create a second active one), and a partial unique index in the database makes it impossible even if two requests arrive at the same moment. A demand raised on rev1 covers rev1 and every later revision of that component, so the UI points rev2 and rev3 to it ("Tracked by demand 1, raised on rev1") instead of inviting a replacement demand for each revision. A separate demand is still possible, as a secondary action.
+18. Resolution is always manual. A later PASS updates the demand's "latest" result and shows a note ("latest result passes; resolve once the change is confirmed"), never the status.
 
 ## 3. Architecture
 
@@ -101,6 +103,8 @@ Each layer can change without the others: `parsing.py` and `assessment.py` are p
 - Alembic migrations; PostgreSQL for multi-user use.
 - Frontend tests (component tests with Vitest and an end-to-end click-through with Playwright). The backend has 60 tests; the UI was checked by hand in a browser in light and dark mode and at 375 px width.
 - Split the frontend bundle (the chart library makes it 730 kB, 214 kB gzipped); load charts lazily.
+- Load related rows in bulk: the list endpoints (results overview, demands) look up each item's results one by one. Fine for 9 results and a handful of demands; with hundreds of revisions it should fetch everything in one or two queries.
+- An explicit revision order (or a revision date) instead of ordering by folder name.
 - Configurable criteria per project (different limits for different components) and criterion history.
 - Upload CSVs through the UI instead of placing them in the input folder.
 - Comments on demands, assignees, due dates; export of the demand table.

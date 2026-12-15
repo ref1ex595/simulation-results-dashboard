@@ -53,7 +53,8 @@ function ImportPanel({ files, onImported }) {
       {[...problems, ...storedProblems].map((f) => (
         <div key={f.file} className="notice error stack" role="alert">
           <div className="row"><strong>{f.file}</strong><span className="badge neutral">{f.action ?? f.status}</span></div>
-          {(f.problems ?? (f.message ? f.message.split('\n') : [])).map((p, i) => <div key={i}>{p}</div>)}
+          {(f.problems?.length ? f.problems : f.message ? [f.message] : []).map((p, i) => <div key={i}>{p}</div>)}
+          {f.has_stored_result && f.status === 'error' && <div className="muted">The last valid version of this file is still shown.</div>}
           {f.warnings?.map((w, i) => <div key={`w${i}`}>Warning: {w}</div>)}
           {f.action && f.message && f.action !== 'created' && f.action !== 'updated' && <div className="muted">{f.message}</div>}
         </div>

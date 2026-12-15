@@ -9,11 +9,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from .assessment import Status, Trend, trend
 from .config import CRITERION, TREND_TOLERANCE_MM
-from .models import Demand, DemandEvent, Project, Result, Revision, utcnow
+from .models import Demand, DemandEvent, Project, Result, Revision, SourceFile, utcnow
 from . import schemas
 
 PEAK_METRIC = "Peak magnitude in assessed range"
@@ -57,7 +58,7 @@ def _results_query():
         select(Result)
         .join(Result.revision)
         .options(selectinload(Result.project), selectinload(Result.revision), selectinload(Result.source_file))
-        .order_by(Revision.sort_key)
+        .order_by(Revision.sort_key, Revision.name)  # name breaks ties such as rev01 / rev1
     )
 
 
@@ -140,7 +141,7 @@ def list_projects(session: Session) -> list[schemas.ProjectOverview]:
 
 def list_revisions(session: Session) -> list[schemas.RevisionOut]:
     out = []
-    for revision in session.scalars(select(Revision).order_by(Revision.sort_key)):
+    for revision in session.scalars(select(Revision).order_by(Revision.sort_key, Revision.name)):
         projects = sorted(r.project.name for r in revision.results)
         out.append(schemas.RevisionOut(name=revision.name, projects=projects))
     return out
@@ -186,6 +187,13 @@ def compare(session: Session, project_name: str, base_name: str, target_name: st
                 f"(only in {base_name}: {', '.join(f'{f:g}' for f in only_base) or 'none'} Hz; "
                 f"only in {target_name}: {', '.join(f'{f:g}' for f in only_target) or 'none'} Hz). "
                 "Curves are overlaid as measured, peaks are compared directly; no values are interpolated.")
+    base_rule = (base.limit_mm, base.range_min_hz, base.range_max_hz)
+    target_rule = (target.limit_mm, target.range_min_hz, target.range_max_hz)
+    if base_rule != target_rule:
+        mismatch = (f"The revisions were judged against different criteria ({base_name}: {base.limit_mm:g} mm, "
+                    f"{base.range_min_hz:g}-{base.range_max_hz:g} Hz; {target_name}: {target.limit_mm:g} mm, "
+                    f"{target.range_min_hz:g}-{target.range_max_hz:g} Hz), so their PASS/FAIL results are not directly comparable.")
+        note = f"{mismatch} {note}" if note else mismatch
     both_peaks = base.peak_magnitude_mm is not None and target.peak_magnitude_mm is not None
     return schemas.Comparison(
         project=project_name,
@@ -321,8 +329,20 @@ def create_demand(session: Session, data: schemas.DemandCreate) -> schemas.Deman
         demand.origin_type = "manual"
     demand.events.append(DemandEvent(field="created", new_value=demand.description))
     session.add(demand)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:  # the database's own one-active-demand rule (e.g. two requests at once)
+        session.rollback()
+        raise Conflict(f"An active demand already tracks this finding ({data.project} {data.revision})") from None
     return demand_out(session, demand)
+
+
+def _active_twin(session: Session, demand: Demand) -> Demand | None:
+    """Another not-resolved demand raised from the same finding, if any."""
+    if demand.origin_result_id is None:
+        return None
+    return session.scalar(select(Demand).where(
+        Demand.origin_result_id == demand.origin_result_id, Demand.status != "Resolved", Demand.id != demand.id))
 
 
 def update_demand(session: Session, demand_id: int, data: schemas.DemandUpdate) -> schemas.DemandOut:
@@ -336,10 +356,33 @@ def update_demand(session: Session, demand_id: int, data: schemas.DemandUpdate) 
         demand.description = data.description.strip()
         changed = True
     if data.status is not None and data.status != demand.status:
+        if demand.status == "Resolved" and (twin := _active_twin(session, demand)) is not None:
+            session.rollback()
+            raise Conflict(f"Cannot reopen: demand {twin.id} is already active for the same finding")
         demand.events.append(DemandEvent(field="status", old_value=demand.status, new_value=data.status))
         demand.status = data.status
         changed = True
     if changed:
         demand.updated_at = utcnow()
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            raise Conflict("Another active demand already tracks the same finding") from None
     return demand_out(session, demand)
+
+
+# ---------- source files ----------
+
+def list_source_files(session: Session) -> list[schemas.SourceFileOut]:
+    out = []
+    for s in session.scalars(select(SourceFile).order_by(SourceFile.rel_path)):
+        has_result = session.scalar(select(Result.id).where(Result.source_file_id == s.id)) is not None
+        out.append(schemas.SourceFileOut(
+            file=s.rel_path, revision=s.revision_name, project=s.project_name, status=s.status,
+            message=s.message,
+            problems=(s.message or "").split("\n") if s.status == "error" and s.message else [],
+            has_stored_result=has_result,
+            last_checked_at=_utc(s.last_checked_at), last_imported_at=_utc(s.last_imported_at),
+        ))
+    return out
