@@ -48,6 +48,7 @@ class ResultSummary(BaseModel):
     source_file: str
     source_status: str
     source_message: str | None
+    sha256: str = Field(description="fingerprint of the CSV content these numbers came from")
     imported_at: datetime
 
 

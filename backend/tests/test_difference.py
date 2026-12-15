@@ -1,5 +1,7 @@
 """Difference curve between revisions, peak neighbours and part pictures."""
 
+import hashlib
+
 import pytest
 
 from app.difference import difference_curve, largest_changes, value_at
@@ -63,6 +65,8 @@ def test_result_detail_names_the_samples_either_side_of_the_peak(inputs, client)
     client.post("/api/import")
     r = client.get("/api/projects/Bracket/revisions/rev1").json()
     assert (r["peak_frequency_hz"], r["peak_neighbour_below_hz"], r["peak_neighbour_above_hz"]) == (38.0, 30.0, 45.0)
+    expected = hashlib.sha256((inputs.path / "rev1" / "Bracket.csv").read_bytes()).hexdigest()
+    assert r["sha256"] == expected
 
 
 def test_part_picture_is_served_only_for_known_projects(inputs, client):

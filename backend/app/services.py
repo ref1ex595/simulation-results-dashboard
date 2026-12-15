@@ -89,6 +89,7 @@ def summary(result: Result) -> schemas.ResultSummary:
         source_file=result.source_file.rel_path,
         source_status=result.source_file.status,
         source_message=result.source_file.message,
+        sha256=result.sha256,
         imported_at=_utc(result.imported_at),
     )
 
