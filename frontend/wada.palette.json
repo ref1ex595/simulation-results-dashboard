@@ -66,11 +66,13 @@
     }
   ],
   "roles": {
-    "background": "#e7f5f5",
-    "surface": "#dbe9e9",
+    "background": "#ffffff",
+    "surface": "#ffffff",
+    "surface_alt": "#f3f8f8",
     "text": "#37120c",
     "muted_text": "#866660",
-    "border": "#c1d6d6",
+    "border": "#dde7e7",
+    "border_strong": "#768080",
     "primary": "#6450a1",
     "on_primary": "#ffffff",
     "accent": "#793327",
@@ -112,6 +114,8 @@
     "No gradients between plate colors unless asked. No outside hues.",
     "Keep roughly 60 / 30 / 10: background, text and secondary, accent."
   ],
-  "notes": [],
+  "notes": [
+    "2026-12-15: white main theme at the user's request. Background and surface are pure white, surface_alt and border are Nile Blue pushed toward white; the dashboard no longer switches to roles_dark automatically."
+  ],
   "credit": "Palette: Sanzo Wada, \"A Dictionary of Color Combinations\" (Seigensha), combination 345. Data: Dain Blodorn Kim & Matt DesLauriers (MIT)."
 }

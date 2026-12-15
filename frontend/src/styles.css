@@ -1,17 +1,21 @@
 /*
  * Design tokens. Colours come from wada.palette.json (Sanzo Wada combination 345);
  * components only use the variables below. Contrast pairs were measured (see DECISIONS.md).
+ * White main theme on purpose (user's choice): page and cards are white, separated by a light
+ * border; the plate's colours are kept for the accent and the status signals.
  * Palette: Sanzo Wada, "A Dictionary of Color Combinations" (Seigensha), combination 345.
  */
 :root {
-  --canvas: #dbe9e9;
-  --card: #e7f5f5;
-  --card-2: rgba(193, 214, 214, 0.55);   /* table header, nested surfaces */
+  color-scheme: light;
+  --canvas: #ffffff;
+  --card: #ffffff;
+  --card-2: #f3f8f8;   /* table header, nested surfaces: Nile Blue pushed toward white */
   --hover: rgba(100, 80, 161, 0.06);
   --selected: rgba(100, 80, 161, 0.12);
   --text: #37120c;
   --muted: #866660;
-  --border: #c1d6d6;
+  --border: #dde7e7;          /* decorative edges (cards, table rows): 1.26:1 on white */
+  --border-strong: #768080;   /* edges of controls you click: 4.06:1 on white (3:1 needed) */
   --primary: #6450a1;
   --on-primary: #ffffff;
   --ring: #6450a1;
@@ -26,7 +30,7 @@
   --chart-base: #866660;
   --chart-limit: #793327;
   --chart-range: rgba(100, 80, 161, 0.08);
-  --chart-grid: #c1d6d6;
+  --chart-grid: #dde7e7;
 
   --font: "Inter Variable", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
   --radius-sm: 4px;
@@ -40,37 +44,6 @@
   --ease-enter: cubic-bezier(.05, .7, .1, 1);
   --ease-exit: cubic-bezier(.3, 0, .8, .15);
   --ease-slide: cubic-bezier(.32, .72, 0, 1);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: #3c1711;
-    --card: #2c0804;
-    --card-2: rgba(82, 22, 13, 0.6);
-    --hover: rgba(98, 198, 191, 0.07);
-    --selected: rgba(98, 198, 191, 0.14);
-    --text: #dfefef;
-    --muted: #768080;
-    --border: #52160d;
-    --primary: #62c6bf;
-    --on-primary: #111111;
-    --ring: #62c6bf;
-
-    --pass-bg: rgba(98, 198, 191, 0.22);
-    --pass-dot: #62c6bf;
-    --fail-bg: #793327;
-    --fail-text: #ffffff;
-    --inc-border: #768080;
-
-    --chart-target: #62c6bf;
-    --chart-base: #768080;
-    --chart-limit: #dfefef;
-    --chart-range: rgba(98, 198, 191, 0.08);
-    --chart-grid: #52160d;
-
-    --shadow-float: 0 4px 12px rgba(17, 17, 17, 0.35);
-    --shadow-dialog: 0 16px 48px rgba(17, 17, 17, 0.5);
-  }
 }
 
 /* ---------- base ---------- */
@@ -119,23 +92,23 @@ a:hover { text-decoration: underline; }
 .card {
   background: var(--card); border-radius: var(--radius-lg); padding: var(--s6);
   display: grid; gap: var(--s5); min-width: 0;
+  border: 1px solid var(--border);   /* white card on a white page: the border is the edge */
 }
-@media (prefers-color-scheme: dark) { .card { border: 1px solid var(--border); } }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); flex-wrap: wrap; }
 .card-head p { font-size: 13px; color: var(--muted); }
 
 .criterion {
   display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap;
   padding: var(--s3) var(--s4); border-radius: var(--radius-md);
-  background: var(--card); font-size: 13px;
+  background: var(--card-2); font-size: 13px;
+  border: 1px solid var(--border);
 }
-@media (prefers-color-scheme: dark) { .criterion { border: 1px solid var(--border); } }
 
 /* ---------- buttons ---------- */
 .btn {
   height: 40px; padding: 0 var(--s4); border-radius: var(--radius-md);
   font: inherit; font-weight: 500; cursor: pointer;
-  border: 1px solid var(--border); background: var(--card); color: var(--text);
+  border: 1px solid var(--border-strong); background: var(--card); color: var(--text);
   display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap;
   transition: background-color var(--dur-1), transform var(--dur-1);
 }
@@ -266,7 +239,7 @@ textarea { min-height: 96px; resize: vertical; }
   padding: var(--s6); display: grid; gap: var(--s5);
   animation: dialog-in var(--dur-3) var(--ease-enter);
 }
-@media (prefers-color-scheme: dark) { .dialog { border: 1px solid var(--border); } }
+.dialog { border: 1px solid var(--border); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--s3); }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dialog-in { from { opacity: 0; transform: scale(.95); } to { opacity: 1; transform: none; } }
