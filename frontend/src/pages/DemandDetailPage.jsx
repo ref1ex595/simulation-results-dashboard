@@ -29,12 +29,20 @@ function DescriptionCard({ demand, onSave }) {
   const [text, setText] = useState(() => readDraft() ?? demand.description)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(null)   // shown until the reloaded demand arrives, so the old text never flashes back
   const field = useRef(null)
+  const editButton = useRef(null)
+  const moveFocus = useRef(null)   // 'field' or 'button': only after the user's own click, never on page load
 
-  useEffect(() => { if (editing) field.current?.focus() }, [editing])
+  useEffect(() => { setSaved(null) }, [demand.description])
+  useEffect(() => {
+    if (moveFocus.current === 'field') field.current?.focus()
+    if (moveFocus.current === 'button') editButton.current?.focus()
+    moveFocus.current = null
+  }, [editing])
 
-  const startEdit = () => { setText(demand.description); setError(''); setEditing(true) }
-  const cancel = () => { writeDraft(null); setEditing(false); setError('') }
+  const startEdit = () => { setText(demand.description); setError(''); moveFocus.current = 'field'; setEditing(true) }
+  const cancel = () => { writeDraft(null); setError(''); moveFocus.current = 'button'; setEditing(false) }
   const submit = async () => {
     if (saving) return
     const value = text.trim()
@@ -46,14 +54,14 @@ function DescriptionCard({ demand, onSave }) {
     setSaving(true)
     const ok = await onSave({ description: value })
     setSaving(false)
-    if (ok) { writeDraft(null); setEditing(false) }
+    if (ok) { writeDraft(null); setSaved(value); moveFocus.current = 'button'; setEditing(false) }
   }
 
   return (
     <section className="card" aria-labelledby="desc-title">
       <div className="card-head">
         <h2 id="desc-title">What to investigate or change</h2>
-        {!editing && <button type="button" className="btn outline compact" onClick={startEdit}>Edit…</button>}
+        {!editing && <button type="button" ref={editButton} className="btn outline compact" onClick={startEdit}>Edit…</button>}
       </div>
       {editing ? (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); submit() }} noValidate>
@@ -69,7 +77,7 @@ function DescriptionCard({ demand, onSave }) {
             <BusyButton type="submit" busy={saving} busyLabel="Saving…">Save</BusyButton>
           </div>
         </form>
-      ) : <p style={{ fontSize: 16, lineHeight: 1.6, maxWidth: '70ch' }}>{demand.description}</p>}
+      ) : <p style={{ fontSize: 16, lineHeight: 1.6, maxWidth: '70ch' }}>{saved ?? demand.description}</p>}
     </section>
   )
 }
@@ -135,7 +143,7 @@ function DemandBody({ d, criterion, save }) {
       )}
 
       <div className="grid-2">
-        <DescriptionCard key={d.updated_at} demand={d} onSave={save} />
+        <DescriptionCard key={d.id} demand={d} onSave={save} />
 
         <section className="card" aria-labelledby="origin-title">
           <h2 id="origin-title">Origin</h2>

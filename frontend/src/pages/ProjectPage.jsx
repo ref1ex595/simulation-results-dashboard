@@ -310,7 +310,7 @@ export default function ProjectPage() {
           <Segmented label="Revision" className="tabs" value={revision} onChange={select}
             options={entries.map((e) => ({
               value: e.result.revision,
-              label: <><StatusDot status={e.result.status} />{e.result.revision}<span className="peak">{mm(e.result.peak_magnitude_mm)}</span></>,
+              label: <><StatusDot status={e.result.status} label />{e.result.revision}<span className="peak">{mm(e.result.peak_magnitude_mm)}</span></>,
             }))} />
         </div>
       )}

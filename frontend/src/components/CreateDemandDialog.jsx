@@ -25,34 +25,42 @@ export default function CreateDemandDialog({ result, projects = [], onClose, onC
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const field = useRef(null)
+  const busy = useRef(false)       // a ref, so two fast Ctrl+Enters can't both get through
+  const closed = useRef(false)     // closed while saving: don't jump to the new demand later
 
   const submit = async (close) => {
-    if (saving) return
+    if (busy.current) return
     const text = description.trim()
     if (text.length < 3) {
       setError('Describe what should be investigated or changed, in a few words.')
       field.current?.focus()
       return
     }
+    busy.current = true
     setSaving(true)
     try {
       const created = await api.createDemand({ project, description: text, revision: result?.revision })
+      // Created on the server either way, so the user hears about it even if they closed the dialog.
       toast(`Demand ${created.id} created for ${created.project}`, 'success')
       onCreated?.(created)
       projectList.reload()   // open-demand counts in the sidebar and overview
+      if (closed.current) return
       close()
       navigate(`/demands/${created.id}`)
     } catch (err) {
+      if (closed.current) return
       setError(err.status === 409
         ? `${err.message} Open that demand instead, or resolve it first.`
         : `${err.message} Check that the server is running, then try again.`)
     } finally {
-      setSaving(false)
+      busy.current = false
+      if (!closed.current) setSaving(false)
     }
   }
 
   return (
-    <Dialog title={result ? 'Create demand from this finding' : 'New manual demand'} onClose={onClose} width={560}>
+    <Dialog title={result ? 'Create demand from this finding' : 'New manual demand'} onClose={onClose}
+      onCloseStart={() => { closed.current = true }} width={560}>
       {(close) => (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(close) }} noValidate>
           {result ? (

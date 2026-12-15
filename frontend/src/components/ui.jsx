@@ -1,13 +1,22 @@
 // Shared building blocks. Every one has its states designed: hover, keyboard focus, pressed,
 // disabled, busy, empty and error. Pop-ups (menus, dialogs, toasts) are drawn by the app.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { signedMm, STATUS_TEXT, TREND_TEXT } from '../format.js'
 import { ArrowIcon, ChevronIcon, CrossIcon } from './icons.jsx'
 
 /* ---------- status ---------- */
 
-export function StatusDot({ status }) {
-  return <span className={`status-dot ${(status || '').toLowerCase()}`} aria-hidden="true" />
+/**
+ * Pass is a round dot, fail a diamond, inconclusive a ring: the shape differs, not only the
+ * colour. With `label`, screen readers hear the status word too.
+ */
+export function StatusDot({ status, label = false }) {
+  return (
+    <>
+      <span className={`status-dot ${(status || '').toLowerCase()}`} aria-hidden="true" />
+      {label && status && <span className="visually-hidden">{STATUS_TEXT[status] ?? status}</span>}
+    </>
+  )
 }
 
 /** Status is a coloured dot plus the word, never colour alone. */
@@ -59,14 +68,28 @@ export function PartThumb({ name, src, large = false }) {
 export function holdPosition(anchor) {
   const page = anchor?.closest('.page')
   if (!page) return
+  const token = Symbol('hold')
+  page.holdToken = token   // a newer hold on the same page replaces this one
   const startTop = anchor.getBoundingClientRect().top
   page.style.minHeight = `${page.offsetHeight}px`
   const settleAt = performance.now() + 900
+  // The user scrolling takes over at once: never fight their hand.
+  let userScrolled = false
+  const stop = () => { userScrolled = true }
+  const inputs = ['wheel', 'touchstart', 'keydown']
+  inputs.forEach((e) => window.addEventListener(e, stop, { passive: true, once: true }))
+  const finish = () => {
+    inputs.forEach((e) => window.removeEventListener(e, stop))
+    if (page.holdToken === token) page.style.minHeight = ''
+  }
   const keep = () => {
+    // Anchor gone (its row was filtered out), page left, or a newer hold: stop here.
+    if (!anchor.isConnected || !page.isConnected || page.holdToken !== token || userScrolled) return finish()
     const drift = anchor.getBoundingClientRect().top - startTop
     if (Math.abs(drift) > 0.5) window.scrollBy(0, drift)
     if (performance.now() < settleAt) requestAnimationFrame(keep)
     else {
+      inputs.forEach((e) => window.removeEventListener(e, stop))
       // Keep only the height that holds the anchor where it is; the rest goes.
       const pageTop = page.getBoundingClientRect().top + window.scrollY
       page.style.minHeight = `${Math.max(0, window.scrollY + window.innerHeight - pageTop)}px`
@@ -171,26 +194,35 @@ export function Menu({ label, value, options, onChange, buttonLabel, align = 'le
   const [active, setActive] = useState(0)
   const [place, setPlace] = useState(null)
   const ref = useRef(null)
+  const listRef = useRef(null)
+  const timer = useRef(0)
+  const id = useId()
   const current = options.find((o) => o.value === value)
   const open = state === 'open'
+  const activeIndex = Math.min(active, options.length - 1)   // the list may shrink while open
 
   const close = useCallback(() => {
+    clearTimeout(timer.current)
     setState((s) => (s === 'open' ? 'closing' : s))
-    setTimeout(() => setState((s) => (s === 'closing' ? 'closed' : s)), EXIT_MS.menu)
+    timer.current = setTimeout(() => setState((s) => (s === 'closing' ? 'closed' : s)), EXIT_MS.menu)
   }, [])
+  useEffect(() => () => clearTimeout(timer.current), [])
 
-  // Positioned against the window, so a scrolling table around the button cannot clip it.
-  // It closes on scroll or resize instead of drifting away from its button.
+  // Positioned against the window, so a scrolling table around the button cannot clip it,
+  // and kept 8 px inside both screen edges. It closes when the page scrolls or resizes
+  // instead of drifting away from its button.
   useLayoutEffect(() => {
     if (!open) return
     const rect = ref.current.querySelector('button').getBoundingClientRect()
     const listHeight = Math.min(320, options.length * 40 + 10)
     const below = rect.bottom + 4 + listHeight <= window.innerHeight
+    const width = Math.min(Math.max(rect.width, 160), window.innerWidth - 16)
+    const left = align === 'right' ? rect.right - width : rect.left
     setPlace({
       top: below ? rect.bottom + 4 : Math.max(8, rect.top - 4 - listHeight),
-      left: align === 'right' ? 'auto' : Math.max(8, rect.left),
-      right: align === 'right' ? Math.max(8, window.innerWidth - rect.right) : undefined,
-      minWidth: Math.max(rect.width, 160),
+      left: Math.min(Math.max(8, left), window.innerWidth - 8 - width),
+      minWidth: width,
+      maxWidth: 'calc(100vw - 16px)',
       transformOrigin: `${align === 'right' ? 'right' : 'left'} ${below ? 'top' : 'bottom'}`,
     })
   }, [open, align, options.length])
@@ -198,17 +230,24 @@ export function Menu({ label, value, options, onChange, buttonLabel, align = 'le
   useEffect(() => {
     if (!open) return
     const outside = (e) => { if (!ref.current?.contains(e.target)) close() }
+    const scrolled = (e) => { if (!listRef.current?.contains(e.target)) close() }   // scrolling the list itself is fine
     window.addEventListener('pointerdown', outside)
     window.addEventListener('resize', close)
-    window.addEventListener('scroll', close, true)
+    window.addEventListener('scroll', scrolled, true)
     return () => {
       window.removeEventListener('pointerdown', outside)
       window.removeEventListener('resize', close)
-      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('scroll', scrolled, true)
     }
   }, [open, close])
 
+  // Arrow keys move the highlight: keep it in view in a long list.
+  useEffect(() => {
+    if (open) listRef.current?.children[activeIndex]?.scrollIntoView({ block: 'nearest' })
+  }, [open, activeIndex])
+
   const choose = (option) => {
+    if (!option) return
     close()
     ref.current?.querySelector('button')?.focus()
     if (option.value === value) return
@@ -217,6 +256,7 @@ export function Menu({ label, value, options, onChange, buttonLabel, align = 'le
   }
 
   const openList = () => {
+    clearTimeout(timer.current)
     setActive(Math.max(0, options.findIndex((o) => o.value === value)))
     setState('open')
   }
@@ -227,23 +267,25 @@ export function Menu({ label, value, options, onChange, buttonLabel, align = 'le
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
       else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % options.length) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a - 1 + options.length) % options.length) }
-      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(options[active]) }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(options[activeIndex]) }
       else if (e.key === 'Tab') close()
     }
   }
 
+  // Focus stays on the button; aria-activedescendant tells screen readers which option is highlighted.
   return (
     <div className="menu" ref={ref} onKeyDown={onKeyDown}>
       <button type="button" className={`menu-trigger ${className}`} aria-haspopup="listbox" aria-expanded={open} aria-label={label}
+        aria-controls={open ? `${id}-list` : undefined} aria-activedescendant={open ? `${id}-${activeIndex}` : undefined}
         onClick={() => (open ? close() : openList())}>
         {buttonLabel ?? current?.label ?? label}
         <span className="chev"><ChevronIcon /></span>
       </button>
       {state !== 'closed' && place && (
-        <ul className={`menu-list${state === 'closing' ? ' closing' : ''}`} role="listbox" aria-label={label} style={place}>
+        <ul id={`${id}-list`} ref={listRef} className={`menu-list${state === 'closing' ? ' closing' : ''}`} role="listbox" aria-label={label} style={place}>
           {options.map((o, i) => (
-            <li key={String(o.value)} role="option" aria-selected={o.value === value}
-              className={i === active ? 'active' : ''} onPointerEnter={() => setActive(i)} onClick={() => choose(o)}>
+            <li key={String(o.value)} id={`${id}-${i}`} role="option" aria-selected={o.value === value}
+              className={i === activeIndex ? 'active' : ''} onPointerEnter={() => setActive(i)} onClick={() => choose(o)}>
               {o.label}
             </li>
           ))}
@@ -255,19 +297,24 @@ export function Menu({ label, value, options, onChange, buttonLabel, align = 'le
 
 /* ---------- dialog ---------- */
 
-const FOCUSABLE = 'button:not([disabled]), [href], textarea, input, [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'button:not([disabled]), [href], textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
  * Closable with X, Esc and a click on the backdrop. Focus stays inside while it is open
  * and returns to where it was afterwards. `children` is a function that gets `close`, so a
  * Cancel button plays the same exit animation as Esc.
  */
-export function Dialog({ title, onClose, children, width }) {
+export function Dialog({ title, onClose, onCloseStart, children, width }) {
   const [closing, setClosing] = useState(false)
   const box = useRef(null)
+  const timer = useRef(0)
+  const startRef = useRef(onCloseStart)
+  startRef.current = onCloseStart
   const close = useCallback(() => {
+    startRef.current?.()
     setClosing(true)
-    setTimeout(onClose, EXIT_MS.dialog)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(onClose, EXIT_MS.dialog)
   }, [onClose])
 
   useEffect(() => {
@@ -276,23 +323,32 @@ export function Dialog({ title, onClose, children, width }) {
     first?.focus()
     document.body.style.overflow = 'hidden'
     return () => {
+      clearTimeout(timer.current)
       document.body.style.overflow = ''
       before?.focus?.()
     }
   }, [])
 
-  const onKeyDown = (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); close() }
-    if (e.key !== 'Tab') return
-    const items = [...box.current.querySelectorAll(FOCUSABLE)]
-    if (!items.length) return
-    const [first, last] = [items[0], items[items.length - 1]]
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
-  }
+  // On the document, so Esc and the Tab trap still work if focus ever ends up outside the box.
+  // A menu inside the dialog stops its own Esc first, so Esc closes the menu, not the dialog.
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') { close(); return }
+      if (e.key !== 'Tab' || !box.current) return
+      const items = [...box.current.querySelectorAll(FOCUSABLE)]
+      if (!items.length) return
+      const [first, last] = [items[0], items[items.length - 1]]
+      const inside = box.current.contains(document.activeElement)
+      if (!inside) { e.preventDefault(); (e.shiftKey ? last : first).focus() }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [close])
 
   return (
-    <div className={`overlay${closing ? ' closing' : ''}`} onPointerDown={(e) => e.target === e.currentTarget && close()} onKeyDown={onKeyDown}>
+    <div className={`overlay${closing ? ' closing' : ''}`} onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" ref={box} style={width ? { width: `min(${width}px, 100%)` } : undefined}>
         <div className="row between">
           <h2 id="dialog-title">{title}</h2>
@@ -389,10 +445,15 @@ export function EmptyState({ icon, title, children, action }) {
   )
 }
 
-/** A button that keeps its label while busy, adds a small spinner and ends with "…". */
-export function BusyButton({ busy, busyLabel, children, className = 'btn primary', ...rest }) {
+/**
+ * A button that keeps its label while busy, adds a small spinner and ends with "…".
+ * While busy it ignores clicks but stays focusable (aria-disabled, not disabled), so keyboard
+ * focus is not thrown out of a dialog in the middle of a save.
+ */
+export function BusyButton({ busy, busyLabel, children, className = 'btn primary', onClick, ...rest }) {
   return (
-    <button className={className} disabled={busy} aria-busy={busy || undefined} {...rest}>
+    <button className={className} aria-disabled={busy || undefined} aria-busy={busy || undefined}
+      onClick={(e) => { if (busy) { e.preventDefault(); return } onClick?.(e) }} {...rest}>
       {busy && <span className="spinner" aria-hidden="true" />}
       {busy ? busyLabel : children}
     </button>

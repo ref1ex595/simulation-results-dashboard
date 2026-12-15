@@ -84,7 +84,7 @@ function Sidebar({ projects, themeChoice, setThemeChoice }) {
       ]} />
       {list.length > 0 && !narrow && (
         <SideNav label="Projects" title="Projects" className="nav-projects" current={currentProject}
-          items={list.map((p) => ({ key: p.name, to: projectPath(p.name), label: p.name, icon: <StatusDot status={p.latest?.status} /> }))} />
+          items={list.map((p) => ({ key: p.name, to: projectPath(p.name), label: p.name, icon: <StatusDot status={p.latest?.status} label /> }))} />
       )}
       <div className="sidebar-foot">
         <span className="caption muted">Theme</span>
@@ -144,16 +144,21 @@ function useScrollRestoration() {
       frame = requestAnimationFrame(() => positions.current.set(window.history.state?.key, window.scrollY))
     }
     window.addEventListener('scroll', save, { passive: true })
-    return () => window.removeEventListener('scroll', save)
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', save) }
   }, [])
   useEffect(() => {
+    const pathChanged = location.pathname !== lastPath.current
+    lastPath.current = location.pathname   // before any early return, or the next filter click scrolls to the top
     const target = positions.current.get(location.key)
     if (navType === 'POP' && target !== undefined) {
+      // Retried while the page's data loads and grows back; the user scrolling cancels it.
       const timers = [0, 120, 300, 600].map((ms) => setTimeout(() => window.scrollTo(0, target), ms))
-      return () => timers.forEach(clearTimeout)
+      const cancel = () => timers.forEach(clearTimeout)
+      const inputs = ['wheel', 'touchstart', 'keydown']
+      inputs.forEach((e) => window.addEventListener(e, cancel, { passive: true, once: true }))
+      return () => { cancel(); inputs.forEach((e) => window.removeEventListener(e, cancel)) }
     }
-    if (location.pathname !== lastPath.current) window.scrollTo(0, 0)
-    lastPath.current = location.pathname
+    if (pathChanged) window.scrollTo(0, 0)
   }, [location, navType])
 }
 
