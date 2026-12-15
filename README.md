@@ -10,13 +10,15 @@ A web dashboard for reviewing frequency-response simulation results. It imports 
 
 | Workflow step | Where |
 |---|---|
-| Select a project, see its revisions | **Overview**: summary tiles and an assessment matrix (component x revision, status and peak in every cell); or a project in the sidebar |
+| Select a project, see its revisions | **Overview**: a summary and an assessment matrix (component x revision, status and peak in every cell); or a project in the sidebar |
 | View a revision's frequency response and key values | Project page: revision tabs, chart with the 0-50 Hz range shaded, the 15 mm limit line and the peaks marked; **Assessment** card with the reason, peak, margin, samples assessed, peak resolution and source file |
-| Compare revisions | Project page **Revision comparison**: pick a base revision; selected (blue) and base (orange) curves overlaid, a metrics table, and a difference chart (estimated points drawn hollow) |
+| Compare revisions | Project page **Revision comparison**: pick a base revision; selected (indigo) and base (orange) curves overlaid, a metrics table, and a difference chart (estimated points drawn hollow) |
 | Trace a component across revisions | Project page **Across revisions**: result, peak, change against the previous revision, trend and linked demands for every revision |
 | Understand pass/fail | The criterion is shown on every page; each result states its reason in words, e.g. "Peak 19.9 mm at 37.6 Hz is above the 15 mm limit by 4.9 mm" |
 | Create and track a demand | **Create demand** on a failed result; **Demands** table with filters (status, project, latest result), status changes, description edits, history per revision and links back to the origin and to comparisons |
 | Import new or changed files | **Imports** page: **Import CSV files** button (or the command line, below) with a per-file report, and every file on record with its status |
+
+Light and dark themes follow the computer's setting; the **Theme** switch at the bottom of the sidebar (top right on a phone) overrides it. The page you are on, the selected revision, chart options and demand filters are part of the address, so a link or a refresh opens the same view.
 
 ## Requirements
 
@@ -140,7 +142,9 @@ frontend/
   src/
     api.js          every backend call
     format.js       number and unit formatting
-    components/     charts, badges, icons, menus, dialogs
+    theme.js        light / dark / system theme
+    styles.css      design tokens (colours, spacing, type) and all styles
+    components/     charts (loaded on demand), badges, icons, menus, dialogs
     pages/          Overview, Imports, Project, Demands, Demand detail
 ```
 
@@ -152,3 +156,8 @@ frontend/
 | `SIM_DATABASE_URL` | `sqlite:///backend/data/dashboard.db` | Any SQLAlchemy URL |
 
 The review limit and range are in `backend/app/config.py`. Each stored result also records the limit and range it was judged against.
+
+## Credits
+
+- [Inter](https://rsms.me/inter/) by Rasmus Andersson, SIL Open Font License 1.1, bundled through the `@fontsource-variable/inter` package (served from this app, no external font request).
+- Charts: [Recharts](https://recharts.org/) (MIT).
