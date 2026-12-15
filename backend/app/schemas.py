@@ -58,10 +58,14 @@ class SampleOut(BaseModel):
 
 class ResultDetail(ResultSummary):
     samples: list[SampleOut]
+    # The samples either side of the in-range peak: the true peak lies somewhere between them.
+    peak_neighbour_below_hz: float | None
+    peak_neighbour_above_hz: float | None
 
 
 class ProjectOverview(BaseModel):
     name: str
+    image_url: str | None = Field(default=None, description="picture of the part, if <project>.png is in the input folder")
     revisions: list[ResultSummary]
     latest: ResultSummary | None
     open_demands: int
@@ -82,10 +86,19 @@ class TraceEntry(BaseModel):
     status_change: str | None
 
 
+class DifferencePointOut(BaseModel):
+    frequency_hz: float
+    delta_mm: float = Field(description="target - base; negative = less displacement")
+    interpolated: bool = Field(description="one side's value is a straight-line estimate between its samples")
+
+
 class Comparison(BaseModel):
     project: str
     base: ResultDetail
     target: ResultDetail
+    difference: list[DifferencePointOut]
+    largest_decrease: DifferencePointOut | None = Field(description="at a frequency sampled in both revisions")
+    largest_increase: DifferencePointOut | None = Field(description="at a frequency sampled in both revisions")
     delta_peak_mm: float | None = Field(description="target peak - base peak (0-50 Hz); negative = lower displacement")
     peak_frequency_shift_hz: float | None
     delta_margin_mm: float | None

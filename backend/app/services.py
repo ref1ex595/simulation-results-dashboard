@@ -7,6 +7,8 @@ and build response objects. This keeps HTTP details out of the business logic.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -14,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .assessment import Status, Trend, trend
 from .config import CRITERION, TREND_TOLERANCE_MM
+from .difference import difference_curve, largest_changes
 from .models import Demand, DemandEvent, Project, Result, Revision, SourceFile, utcnow
 from . import schemas
 
@@ -90,10 +93,23 @@ def summary(result: Result) -> schemas.ResultSummary:
     )
 
 
+def _sorted_samples(result: Result) -> list[tuple[float, float]]:
+    return sorted((s.frequency_hz, s.magnitude_mm) for s in result.samples)
+
+
 def detail(result: Result) -> schemas.ResultDetail:
+    points = _sorted_samples(result)
+    below = above = None
+    if result.peak_frequency_hz is not None:
+        freqs = [f for f, _ in points]
+        i = freqs.index(result.peak_frequency_hz)
+        below = freqs[i - 1] if i > 0 else None
+        above = freqs[i + 1] if i + 1 < len(freqs) else None
     return schemas.ResultDetail(
         **summary(result).model_dump(),
-        samples=[schemas.SampleOut(frequency_hz=s.frequency_hz, magnitude_mm=s.magnitude_mm) for s in result.samples],
+        samples=[schemas.SampleOut(frequency_hz=f, magnitude_mm=m) for f, m in points],
+        peak_neighbour_below_hz=below,
+        peak_neighbour_above_hz=above,
     )
 
 
@@ -102,6 +118,11 @@ def _project(session: Session, name: str) -> Project:
     if project is None:
         raise NotFound(f"Project '{name}' not found")
     return project
+
+
+def get_project(session: Session, name: str) -> Project:
+    """The project, or NotFound."""
+    return _project(session, name)
 
 
 def project_results(session: Session, project: Project) -> list[Result]:
@@ -119,7 +140,17 @@ def get_result(session: Session, project_name: str, revision_name: str) -> Resul
     return result
 
 
-def list_projects(session: Session) -> list[schemas.ProjectOverview]:
+def project_image(image_dir: Path | None, name: str) -> Path | None:
+    """<input folder>/<project>.png, only if it exists and really sits in that folder."""
+    if image_dir is None:
+        return None
+    candidate = (image_dir / f"{name}.png").resolve()
+    if candidate.parent != image_dir.resolve() or not candidate.is_file():
+        return None
+    return candidate
+
+
+def list_projects(session: Session, image_dir: Path | None = None) -> list[schemas.ProjectOverview]:
     overviews = []
     for project in session.scalars(select(Project).order_by(Project.name)):
         results = project_results(session, project)
@@ -130,7 +161,10 @@ def list_projects(session: Session) -> list[schemas.ProjectOverview]:
         if first and first.peak_magnitude_mm is not None and last.peak_magnitude_mm is not None:
             delta = _round(last.peak_magnitude_mm - first.peak_magnitude_mm)
         overviews.append(schemas.ProjectOverview(
-            name=project.name, revisions=summaries,
+            name=project.name,
+            image_url=(f"/api/projects/{quote(project.name)}/image"
+                       if project_image(image_dir, project.name) else None),
+            revisions=summaries,
             latest=summaries[-1] if summaries else None, open_demands=open_count,
             first_to_latest_delta_mm=delta,
             first_to_latest_trend=(trend(first.peak_magnitude_mm, last.peak_magnitude_mm).value
@@ -186,7 +220,9 @@ def compare(session: Session, project_name: str, base_name: str, target_name: st
         note = ("The revisions were sampled at different frequencies "
                 f"(only in {base_name}: {', '.join(f'{f:g}' for f in only_base) or 'none'} Hz; "
                 f"only in {target_name}: {', '.join(f'{f:g}' for f in only_target) or 'none'} Hz). "
-                "Curves are overlaid as measured, peaks are compared directly; no values are interpolated.")
+                "Curves are overlaid as measured and peaks are compared directly. In the difference curve, "
+                "a frequency that only one revision has uses a straight-line estimate of the other "
+                "revision's value (shown hollow).")
     base_rule = (base.limit_mm, base.range_min_hz, base.range_max_hz)
     target_rule = (target.limit_mm, target.range_min_hz, target.range_max_hz)
     if base_rule != target_rule:
@@ -195,10 +231,20 @@ def compare(session: Session, project_name: str, base_name: str, target_name: st
                     f"{target.range_min_hz:g}-{target.range_max_hz:g} Hz), so their PASS/FAIL results are not directly comparable.")
         note = f"{mismatch} {note}" if note else mismatch
     both_peaks = base.peak_magnitude_mm is not None and target.peak_magnitude_mm is not None
+    points = difference_curve(_sorted_samples(base), _sorted_samples(target))
+    decrease, increase = largest_changes(points)
+
+    def point_out(p):
+        return None if p is None else schemas.DifferencePointOut(
+            frequency_hz=p.frequency_hz, delta_mm=p.delta_mm, interpolated=p.interpolated)
+
     return schemas.Comparison(
         project=project_name,
         base=detail(base),
         target=detail(target),
+        difference=[point_out(p) for p in points],
+        largest_decrease=point_out(decrease),
+        largest_increase=point_out(increase),
         delta_peak_mm=_round(target.peak_magnitude_mm - base.peak_magnitude_mm) if both_peaks else None,
         peak_frequency_shift_hz=_round(target.peak_frequency_hz - base.peak_frequency_hz) if both_peaks else None,
         delta_margin_mm=_round(target.margin_mm - base.margin_mm) if both_peaks else None,

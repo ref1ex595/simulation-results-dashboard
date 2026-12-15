@@ -75,8 +75,17 @@ def create_app(database_url: str | None = None, input_dir: Path | None = None,
 
     # ----- projects, revisions, results -----
     @app.get("/api/projects", response_model=list[schemas.ProjectOverview])
-    def projects(session: Session = Depends(get_session)):
-        return services.list_projects(session)
+    def projects(request: Request, session: Session = Depends(get_session)):
+        return services.list_projects(session, request.app.state.input_dir)
+
+    @app.get("/api/projects/{project}/image", include_in_schema=False)
+    def project_image(project: str, request: Request, session: Session = Depends(get_session)):
+        # Only known projects, only <input folder>/<name>.png: a request cannot reach any other file.
+        handle(lambda: services.get_project(session, project))
+        path = services.project_image(request.app.state.input_dir, project)
+        if path is None:
+            raise HTTPException(404, f"No picture for project '{project}'")
+        return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/revisions", response_model=list[schemas.RevisionOut])
     def revisions(session: Session = Depends(get_session)):
@@ -125,7 +134,9 @@ def create_app(database_url: str | None = None, input_dir: Path | None = None,
         def spa(path: str):
             if path.startswith("api/"):
                 raise HTTPException(404, "Unknown API route")
-            return FileResponse(dist / "index.html")
+            # no-cache: the browser must check for a newer page after every rebuild
+            # (the hashed files in /assets can be cached; index.html points at the current ones).
+            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 
