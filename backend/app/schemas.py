@@ -1,0 +1,177 @@
+"""Shapes of the API's requests and responses (Pydantic models).
+
+FastAPI uses these to validate input, convert output to JSON and generate the
+interactive docs at /docs. Every number carries its unit in its name (_mm, _hz).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+DemandStatus = Literal["Open", "In Progress", "Resolved"]
+
+
+class CriterionOut(BaseModel):
+    limit_mm: float
+    range_min_hz: float
+    range_max_hz: float
+    description: str
+
+
+class ResultSummary(BaseModel):
+    result_id: int
+    project: str
+    revision: str
+    status: str
+    reason: str
+    peak_magnitude_mm: float | None
+    peak_frequency_hz: float | None
+    margin_mm: float | None
+    overall_peak_magnitude_mm: float
+    overall_peak_frequency_hz: float
+    samples_in_range: int
+    exceedance_count: int
+    sample_count: int
+    min_frequency_hz: float
+    max_frequency_hz: float
+    limit_mm: float
+    range_min_hz: float
+    range_max_hz: float
+    warnings: list[str]
+    source_file: str
+    source_status: str
+    source_message: str | None
+    imported_at: datetime
+
+
+class SampleOut(BaseModel):
+    frequency_hz: float
+    magnitude_mm: float
+
+
+class ResultDetail(ResultSummary):
+    samples: list[SampleOut]
+
+
+class ProjectOverview(BaseModel):
+    name: str
+    revisions: list[ResultSummary]
+    latest: ResultSummary | None
+    open_demands: int
+
+
+class RevisionOut(BaseModel):
+    name: str
+    projects: list[str]
+
+
+class TraceEntry(BaseModel):
+    result: ResultSummary
+    previous_revision: str | None
+    delta_peak_mm: float | None
+    trend: str
+    status_change: str | None
+
+
+class Comparison(BaseModel):
+    project: str
+    base: ResultDetail
+    target: ResultDetail
+    delta_peak_mm: float | None = Field(description="target peak - base peak (0-50 Hz); negative = lower displacement")
+    peak_frequency_shift_hz: float | None
+    delta_margin_mm: float | None
+    delta_overall_peak_mm: float
+    trend: str
+    status_change: str | None
+    same_frequency_grid: bool
+    note: str | None
+
+
+class DemandHistoryEntry(BaseModel):
+    revision: str
+    result_id: int
+    status: str
+    peak_magnitude_mm: float | None
+    peak_frequency_hz: float | None
+    margin_mm: float | None
+    is_origin: bool
+    delta_vs_origin_mm: float | None
+    trend_vs_origin: str
+
+
+class DemandOrigin(BaseModel):
+    result_id: int | None
+    revision: str | None
+    metric: str | None
+    status: str | None
+    value_mm: float | None
+    frequency_hz: float | None
+    limit_mm: float | None
+    range_min_hz: float | None
+    range_max_hz: float | None
+    source_changed_since: bool = Field(description="the origin CSV was re-imported with different content after the demand was raised")
+
+
+class DemandEventOut(BaseModel):
+    at: datetime
+    field: str
+    old_value: str | None
+    new_value: str | None
+
+
+class DemandOut(BaseModel):
+    id: int
+    project: str
+    description: str
+    status: DemandStatus
+    origin_type: Literal["finding", "manual"]
+    origin: DemandOrigin | None
+    history: list[DemandHistoryEntry]
+    latest: DemandHistoryEntry | None
+    created_at: datetime
+    updated_at: datetime
+    events: list[DemandEventOut]
+
+
+class DemandCreate(BaseModel):
+    project: str = Field(min_length=1)
+    description: str = Field(min_length=3, max_length=2000)
+    # Give a revision to raise the demand from that revision's finding; leave it out for a manual demand.
+    revision: str | None = None
+
+
+class DemandUpdate(BaseModel):
+    description: str | None = Field(default=None, min_length=3, max_length=2000)
+    status: DemandStatus | None = None
+
+
+class ImportFileOut(BaseModel):
+    file: str
+    revision: str | None
+    project: str | None
+    action: str
+    message: str
+    problems: list[str]
+    warnings: list[str]
+    status: str | None
+
+
+class ImportReportOut(BaseModel):
+    input_dir: str
+    started_at: datetime
+    finished_at: datetime | None
+    counts: dict[str, int]
+    files: list[ImportFileOut]
+
+
+class SourceFileOut(BaseModel):
+    file: str
+    revision: str | None
+    project: str | None
+    status: str
+    message: str | None
+    last_checked_at: datetime
+    last_imported_at: datetime | None
