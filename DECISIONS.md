@@ -1,0 +1,120 @@
+# Decisions
+
+Why the dashboard works the way it does: assumptions, design choices, what else was considered, what is missing, and what I would ask an engineering domain expert. I have no CAE background, so every assumption that needs domain knowledge is marked as such.
+
+## 1. What the supplied data shows
+
+Read from the nine files (and pinned in `tests/test_supplied_inputs.py`), peak magnitude within 0-50 Hz:
+
+| | rev1 | rev2 | rev3 |
+|---|---|---|---|
+| Bracket | 19.9 mm @ 37.6 Hz, FAIL | 22.0 mm @ 37.8 Hz, FAIL | 13.8 mm @ 37.8 Hz, PASS |
+| Housing | 16.7 mm @ 37.6 Hz, FAIL | 14.9 mm @ 37.8 Hz, PASS | 14.2 mm @ 37.8 Hz, PASS |
+| Lens | 18.0 mm @ 37.8 Hz, FAIL | 16.1 mm @ 37.8 Hz, FAIL | 17.5 mm @ 37.8 Hz, FAIL |
+
+Observations that shaped the design:
+
+- Every component has its peak at 37-38 Hz, which looks like one resonance shared by the assembly. The whole-sweep peak is the same sample as the in-range peak in all nine files, so the content above 50 Hz never decides anything here, but it is still drawn.
+- **The revisions were not sampled at the same frequencies.** rev1 has 37.6 Hz where rev2/rev3 have 37.8 Hz; rev1 Lens has 36.8 Hz and no 44.3 Hz. Subtracting curves point by point would need invented values (see 4.3).
+- Bracket gets worse before it gets better (rev2 is the worst), and Lens improves in rev2 then regresses in rev3 while still failing. The trace view has to show non-monotonic histories, not just first vs last.
+- Housing rev2 passes with 0.1 mm margin. Small margins are shown explicitly, because a pass at 14.9 mm and a pass at 5 mm are not the same engineering situation.
+
+## 2. Assumptions
+
+**Data meaning**
+1. A **project** and a **component** are the same thing here: the CSV file name (`Bracket.csv` is project "Bracket"). The task uses both words; with one file per component per revision there is nothing to tell them apart. *Question for the expert, see section 7.*
+2. A **revision** is a folder name. Revisions are ordered naturally (`rev2` before `rev10`), not alphabetically.
+3. "Magnitude [mm]" is a displacement amplitude, so it cannot be negative. Negative values are rejected as invalid data.
+4. The limit range is inclusive at both ends: a sample at exactly 50.0 Hz is assessed; exactly 15.0 mm passes.
+
+**The assessment**
+5. The peak is the **highest sampled value**. I do not interpolate or fit a curve between samples. A real resonance peak can sit between two samples and be higher than both; the dashboard says on every chart that lines only join samples, and this is the first question for the expert.
+6. Ties are reported at the lowest frequency.
+7. Three outcomes, not two: **PASS**, **FAIL**, **INCONCLUSIVE**. A file whose data stops before 50 Hz, or has no samples in 0-50 Hz, cannot honestly be called a pass, because the missing part could contain a higher peak. A file can still FAIL with partial data (an exceedance is an exceedance). The supplied files all reach 200 Hz, so this never triggers on them; it is tested with made-up files.
+8. The supplied files start at 5 Hz, so 0-5 Hz is not sampled. I treat the samples given as the solver's output and do not mark this as inconclusive (otherwise every file would be). *Question for the expert.*
+9. **Lower peak = better.** "Improved / degraded / unchanged" compares the in-range peak with the previous revision (trace) or with the demand's origin (demand history). Changes of 0.05 mm or less count as unchanged: half the 0.1 mm resolution of the data. It is one constant (`TREND_TOLERANCE_MM`).
+
+**Files**
+10. Units must match exactly. A file in `[m]` is rejected with a clear message, not converted: silent conversion could hide an export mistake upstream, and an engineer should decide.
+11. Duplicate frequencies are rejected (which value is right is ambiguous). Rows out of order are sorted, with a warning in the import report.
+12. A file that disappears keeps its stored data and is reported once as `missing`: demands may point at it, so deleting it would break traceability.
+13. A file that was valid and then changes into an invalid file keeps its last valid data; the import report and the result page say the shown data is from the last valid import.
+
+**Demands**
+14. A demand is raised from a **finding** (a non-passing result: FAIL or INCONCLUSIVE) or manually. Raising one from a passing result is refused with a message suggesting a manual demand, since "follow up on a pass" needs its own wording.
+15. Only one open demand per originating finding (409 Conflict otherwise). A demand raised on rev1 covers rev1 and every later revision of that component, so the UI points rev2 and rev3 to it ("Tracked by demand 1, raised on rev1") instead of inviting a replacement demand for each revision. A separate demand is still possible, as a secondary action.
+16. Resolution is always manual. A later PASS updates the demand's "latest" result and shows a note ("latest result passes; resolve once the change is confirmed"), never the status.
+
+## 3. Architecture
+
+```text
+CSV folders --> ingest.py (discover, hash, parsing.py validates, assessment.py calculates) --> SQLite
+SQLite --> services.py (queries, demand rules) --> main.py (FastAPI routes, schemas.py shapes) --> React pages
+```
+
+Each layer can change without the others: `parsing.py` and `assessment.py` are pure functions with no database or web code (easy to test, reusable for a different input format); `services.py` holds the rules; `main.py` only maps HTTP to service calls and errors to status codes; the frontend never reads CSV and never calculates metrics. It only formats what the API returns. (I initially calculated the overview trend in the browser and moved it to the API for this reason.)
+
+**Database tables:** `projects`, `revisions`, `results` (one per project x revision, with the calculated summary), `samples`, `source_files` (path, SHA-256, status, error), `demands`, `demand_events`. Unique constraints (`project+revision`, `result+frequency`, file path, project name, revision name) make duplicates impossible in the database itself, not just in the code.
+
+**Why SQLite:** one file, no server to install, part of Python, transactional, and enough for a single-team review tool with thousands of samples. The cost: one writer at a time and no network access, so a multi-user deployment would move to PostgreSQL. Because everything goes through SQLAlchemy, that is a connection-string change (`SIM_DATABASE_URL`) plus a migration tool.
+
+**Change detection:** each file's SHA-256 hash is stored. Same hash = skip. Different hash = re-validate and replace that result's samples and summary **in the same row**, so demands keep pointing at it. Hashing the content (not the modified time) means a file that was touched but not changed is not re-imported, and a changed file with an old timestamp is still caught.
+
+**Stored summaries:** the peak, margin, status and reason are calculated at import and stored, together with the limit and range used. Lists and demand histories do not recalculate, and if the criterion ever changes, old results still say what they were judged against.
+
+**Demand origin snapshot:** a demand stores a frozen copy of the finding (revision, metric, value, frequency, limit, range, status, file hash) plus a link to the result. If the origin CSV is re-imported with different numbers, the demand still shows what the engineer saw when raising it, and flags "re-imported with different data since". Every status and description change is logged in `demand_events`.
+
+**Demand history is computed, not copied:** a demand's per-revision results are the component's results from the origin revision onwards, looked up live. New revisions appear after the next import with no extra step, and there is no second copy of the numbers to fall out of sync. (Alternative considered: a link table written at import time. It adds a write path and a sync problem for little gain at this size.)
+
+**Import trigger:** explicit, by command (`python -m app.ingest`) or the **Import CSV files** button (`POST /api/import`), with a per-file report. I chose explicit over a file watcher so the engineer knows when the data changed and sees what failed. A lock prevents two imports running at once.
+
+## 4. Chart and UI choices
+
+1. **Frequency response chart:** linear axes (the range of interest, 0-200 Hz, is narrow enough that a log axis would compress the important part), straight segments between samples (no smoothing, which would invent a curve shape), and every sample drawn as a dot so the sparse sampling (15 points) is visible. The 0-50 Hz assessed range is shaded and labelled, the 15 mm limit is a dashed line with its value, and the in-range peak is an enlarged ringed dot, red when over the limit. Peak values are written in the legend rather than on the plot, because the peaks sit right next to the limit line and labels collided there.
+2. **Full sweep / 0 to 50 Hz** toggle: the full sweep is useful context, but the resonance occupies a few Hz of a 200 Hz axis. Zooming to the assessed range makes the peak readable.
+3. **Comparison:** both curves on one chart, base dashed and grey, target solid in the accent colour (colour plus line style, so it still reads without colour). When the frequency grids differ, a note says exactly which frequencies exist in only one revision, and states that peaks are compared directly with no interpolation. Next to the chart: peak change, peak frequency shift, margin change, status change, and a side-by-side table.
+4. **Trace:** a small "peak per revision" chart with the limit line. It shows Bracket's rise-then-fall and Lens' hovering above the line at a glance, which a table of numbers hides. The table below gives the exact change against the previous revision.
+5. **Status:** always a coloured badge with a dot **and the word** (Pass / Fail / Inconclusive), never colour alone. Inconclusive uses a dashed outline so it can't be mistaken for either.
+6. **Results grid** (project x revision) as the home page, because the first question is "where do we stand overall?". Each cell is clickable and states status, peak and frequency.
+7. **The criterion is on every page**, with the note that this is a data-review check, not a full safety assessment, so a PASS badge is never read as "safe".
+8. **Demands table:** filters for status, project and latest result ("open demands whose latest result now passes" is the review queue for closing items), inline status change, per-revision result chips, links to the origin result and to the origin vs latest comparison.
+9. Visual system: one accent colour, neutral surfaces, colours from a fixed palette (Sanzo Wada No. 345), light and dark themes following the OS setting. Text contrast was measured, not eyeballed: body text 13-15:1, muted text 4.5-4.6:1 (the card and page shades were swapped once because muted text on the original card colour measured only 4.13:1). Menus and dialogs are drawn by the app and work with the keyboard; focus rings show for keyboard users only; reduced-motion settings are respected; checked at 375 px width with no horizontal page scrolling.
+
+## 5. Alternatives considered
+
+| Choice | Alternative | Why not (for now) |
+|---|---|---|
+| SQLite | PostgreSQL | Needs a server; no benefit for one team and this data size. Easy switch later via SQLAlchemy. |
+| `create_all` on start | Alembic migrations | One schema version so far; migrations are the first thing to add before the schema changes with real data in it. |
+| Hash-based change detection | Modified time | Timestamps change on copy without content changes and can be preserved on real changes. |
+| Overlay curves as sampled | Interpolate both onto a common grid and plot the difference | The difference curve would be built from invented values. Peak deltas need no interpolation. |
+| Explicit import | File-system watcher | Silent background changes are harder to trust and to debug; explicit is clearer for a review tool. |
+| Recharts | Plotly | Plotly gives zoom/pan for free but its bundle is several MB; Recharts is built for React and enough here. |
+| Plain React state + small `useApi` hook | React Query, Redux | Few screens, no shared client cache needed; fewer dependencies to explain and audit. |
+| JavaScript | TypeScript | TypeScript would catch shape mismatches with the API; the Pydantic schemas plus `/docs` cover the contract for this size. First thing I would add if the UI grows. |
+| Computed demand history | Link table written at import | See 3; avoids a second copy of the data. |
+
+## 6. Limitations and future improvements
+
+- **Peak between samples:** offer a parabolic or spline estimate of the true peak around the highest sample, clearly labelled as an estimate next to the sampled value, once an expert confirms it is meaningful for this solver.
+- Authentication and "who changed this demand"; events currently record what and when, not who.
+- Alembic migrations; PostgreSQL for multi-user use.
+- Frontend tests (component tests with Vitest and an end-to-end click-through with Playwright). The backend has 60 tests; the UI was checked by hand in a browser in light and dark mode and at 375 px width.
+- Split the frontend bundle (the chart library makes it 730 kB, 214 kB gzipped); load charts lazily.
+- Configurable criteria per project (different limits for different components) and criterion history.
+- Upload CSVs through the UI instead of placing them in the input folder.
+- Comments on demands, assignees, due dates; export of the demand table.
+- Comparing more than two revisions at once on one chart.
+
+## 7. Questions for an engineering domain expert
+
+1. **Peaks between samples:** the curves have 15 samples, about 2 Hz apart near the resonance. Should the review use the highest sample (current behaviour), an interpolated peak, or should the solver be asked for a finer frequency step near resonances?
+2. **0-5 Hz:** the files start at 5 Hz. Is the response below 5 Hz known to be negligible (rigid-body region), or should missing low-frequency data make a result inconclusive?
+3. **Project vs component:** is a "project" a product (e.g. a lamp assembly) containing several components, or is each component its own project? The data model can hold either; the UI currently treats them as the same.
+4. **What does Magnitude mean exactly:** peak or RMS displacement, absolute or relative to the mount, and at which point on the part?
+5. **Is 15 mm the same limit for every component?** A lens and a bracket would usually have different tolerances.
+6. **Margins:** should a pass with a small margin (Housing rev2: 0.1 mm) be flagged for review, e.g. anything within 5 % of the limit?
+7. **What counts as an "unchanged" response:** is 0.05 mm a sensible tolerance, or should it be relative to the solver's accuracy?
+8. **Peak frequency shifts:** Bracket and Housing peak at 37.6 Hz in rev1 and 37.8 Hz later. Is a 0.2 Hz shift meaningful, or just a different sampling grid? Should a frequency shift toward a known excitation frequency be flagged even when the magnitude passes?
+9. **Does anything above 50 Hz matter for other criteria** (fatigue, noise), so that the dashboard should show other rules later?
+10. **Who may resolve a demand**, and what evidence is required: one passing revision, two in a row, or a physical test?
