@@ -101,7 +101,7 @@ Each layer can change without the others: `parsing.py` and `assessment.py` are p
 - **Peak between samples:** offer a parabolic or spline estimate of the true peak around the highest sample, clearly labelled as an estimate next to the sampled value, once an expert confirms it is meaningful for this solver.
 - Authentication and "who changed this demand"; events currently record what and when, not who.
 - Alembic migrations; PostgreSQL for multi-user use.
-- Frontend tests (component tests with Vitest and an end-to-end click-through with Playwright). The backend has 60 tests; the UI was checked by hand in a browser in light and dark mode and at 375 px width.
+- Frontend tests (component tests with Vitest and an end-to-end click-through with Playwright). The backend has 71 tests; the UI was checked by hand in a browser in light and dark mode and at 375 px width.
 - Split the frontend bundle (the chart library makes it 730 kB, 214 kB gzipped); load charts lazily.
 - Load related rows in bulk: the list endpoints (results overview, demands) look up each item's results one by one. Fine for 9 results and a handful of demands; with hundreds of revisions it should fetch everything in one or two queries.
 - An explicit revision order (or a revision date) instead of ordering by folder name.

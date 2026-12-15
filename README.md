@@ -98,7 +98,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-60 tests cover CSV validation (headers, units, bad numbers with line numbers, duplicates, ordering, encodings), the assessment rule at its boundaries (exactly 15.0 mm passes, a sample at exactly 50 Hz counts, 50.1 Hz does not, data that stops before 50 Hz is inconclusive), import behaviour (repeat imports add nothing, changed files update the same row, new folders are found, bad files are reported while others still import, removed files are kept for traceability), the API, and demand rules (origin is preserved, later revisions appear in the history, a passing result never resolves a demand). One test checks the supplied files against hand-checked expected results and is skipped if `Inputs/` is not present.
+71 tests cover CSV validation (headers, units, bad numbers with line numbers, duplicates, ordering, encodings), the assessment rule at its boundaries (exactly 15.0 mm passes, a sample at exactly 50 Hz counts, 50.1 Hz does not, data that stops before 50 Hz is inconclusive), import behaviour (repeat imports add nothing, changed files update the same row, new folders are found, bad files are reported while others still import, removed files are kept for traceability), the API, and demand rules (origin is preserved, later revisions appear in the history, a passing result never resolves a demand, only one active demand per finding, also when reopening). One test checks the supplied files against hand-checked expected results and is skipped if `Inputs/` is not present.
 
 ## API
 
