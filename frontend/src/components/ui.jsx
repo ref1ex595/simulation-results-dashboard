@@ -1,24 +1,27 @@
-// Small shared building blocks: status badge, trend text, segmented control, menu, dialog, skeleton.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { signedMm, TREND_TEXT } from '../format.js'
-import { ArrowIcon, CheckIcon, ChevronIcon, CrossIcon, QuestionIcon } from './icons.jsx'
+// Shared building blocks. Every one has its states designed: hover, keyboard focus, pressed,
+// disabled, busy, empty and error. Pop-ups (menus, dialogs, toasts) are drawn by the app.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { signedMm, STATUS_TEXT, TREND_TEXT } from '../format.js'
+import { ArrowIcon, ChevronIcon, CrossIcon } from './icons.jsx'
 
-const STATUS_LABEL = { PASS: 'Pass', FAIL: 'Fail', INCONCLUSIVE: 'Inconclusive' }
-const STATUS_ICON = { PASS: CheckIcon, FAIL: CrossIcon, INCONCLUSIVE: QuestionIcon }
+/* ---------- status ---------- */
 
-/** Status is an icon plus a word, never colour alone. */
+export function StatusDot({ status }) {
+  return <span className={`status-dot ${(status || '').toLowerCase()}`} aria-hidden="true" />
+}
+
+/** Status is a coloured dot plus the word, never colour alone. */
 export function StatusBadge({ status, large = false }) {
-  const Icon = STATUS_ICON[status]
   return (
     <span className={`badge ${(status || '').toLowerCase()}${large ? ' lg' : ''}`}>
-      {Icon && <Icon size={large ? 14 : 11} />}
-      {STATUS_LABEL[status] ?? status}
+      <StatusDot status={status} />
+      {STATUS_TEXT[status] ?? status}
     </span>
   )
 }
 
 export function DemandStatusBadge({ status }) {
-  return <span className="badge neutral">{status}</span>
+  return <span className="badge">{status}</span>
 }
 
 /** "Improved, -1.9 mm". Lower displacement is better, so an improvement points down. */
@@ -26,7 +29,7 @@ export function TrendText({ trend, delta }) {
   if (!trend || trend === 'not comparable') return <span className="muted">{TREND_TEXT['not comparable']}</span>
   return (
     <span className={`trend num ${trend}`}>
-      {trend !== 'unchanged' && <><ArrowIcon dir={trend === 'improved' ? 'down' : 'up'} /> </>}
+      {trend !== 'unchanged' && <ArrowIcon dir={trend === 'improved' ? 'down' : 'up'} />}
       {TREND_TEXT[trend]}
       {delta !== undefined && delta !== null ? `, ${signedMm(delta)}` : ''}
     </span>
@@ -36,31 +39,63 @@ export function TrendText({ trend, delta }) {
 /** Part picture from the input folder, or the first letter when there is none. */
 export function PartThumb({ name, src, large = false }) {
   const [broken, setBroken] = useState(null)   // the src that failed to load, so a new src gets a fresh try
+  const size = large ? 72 : 40
   return (
     <span className={`thumb${large ? ' lg' : ''}`} aria-hidden="true">
-      {src && broken !== src ? <img key={src} src={src} alt="" onError={() => setBroken(src)} /> : <span className="initial">{name?.[0]}</span>}
+      {src && broken !== src
+        ? <img key={src} src={src} alt="" width={size} height={size} onError={() => setBroken(src)} />
+        : <span className="initial">{name?.[0]}</span>}
     </span>
   )
 }
 
-export function StatusDot({ status }) {
-  return <span className={`status-dot ${(status || '').toLowerCase()}`} aria-hidden="true" />
-}
+/* ---------- the page does not move under the user ---------- */
 
 /**
- * One sliding selection indicator shared by all items (it moves, it doesn't blink).
- * The first placement has no transition so it doesn't fly in from the corner.
+ * Call right before a tab or filter swaps the content below `anchor`.
+ * It freezes the page height, keeps the anchor at the same place on screen while the new
+ * content arrives and lays out, then trims the frozen height to what is still needed.
  */
-export function useSlidingIndicator(containerRef, selector, key) {
-  const [style, setStyle] = useState(null)
+export function holdPosition(anchor) {
+  const page = anchor?.closest('.page')
+  if (!page) return
+  const startTop = anchor.getBoundingClientRect().top
+  page.style.minHeight = `${page.offsetHeight}px`
+  const settleAt = performance.now() + 900
+  const keep = () => {
+    const drift = anchor.getBoundingClientRect().top - startTop
+    if (Math.abs(drift) > 0.5) window.scrollBy(0, drift)
+    if (performance.now() < settleAt) requestAnimationFrame(keep)
+    else {
+      // Keep only the height that holds the anchor where it is; the rest goes.
+      const pageTop = page.getBoundingClientRect().top + window.scrollY
+      page.style.minHeight = `${Math.max(0, window.scrollY + window.innerHeight - pageTop)}px`
+      const content = [...page.children].reduce((h, el) => Math.max(h, el.offsetTop + el.offsetHeight), 0)
+      if (content >= window.scrollY + window.innerHeight - pageTop) page.style.minHeight = ''
+    }
+  }
+  requestAnimationFrame(keep)
+}
+
+/* ---------- one sliding selection indicator ---------- */
+
+/**
+ * Measures the selected item inside `containerRef` and returns the transform for one shared
+ * indicator that lives in the same container (so it scrolls with the items, never lags).
+ * The first placement has no transition, so it doesn't fly in from the corner.
+ */
+export function useSlidingIndicator(containerRef, selector, key, { horizontalScale = true } = {}) {
+  const [place, setPlace] = useState(null)
   const placed = useRef(false)
   useLayoutEffect(() => {
     const measure = () => {
       const box = containerRef.current
       const el = box?.querySelector(selector)
-      if (!box || !el) return setStyle(null)
-      setStyle({
-        transform: `translate(${el.offsetLeft}px, ${el.offsetTop}px) scaleX(${el.offsetWidth / 100})`,
+      if (!box || !el) return setPlace(null)
+      setPlace({
+        transform: horizontalScale
+          ? `translate(${el.offsetLeft}px, ${el.offsetTop}px) scaleX(${el.offsetWidth / 100})`
+          : `translateY(${el.offsetTop}px)`,
         animate: placed.current,
       })
       placed.current = true
@@ -69,21 +104,45 @@ export function useSlidingIndicator(containerRef, selector, key) {
     const observer = new ResizeObserver(measure)
     if (containerRef.current) observer.observe(containerRef.current)
     return () => observer.disconnect()
-  }, [containerRef, selector, key])
-  return style
+  }, [containerRef, selector, key, horizontalScale])
+  return place
 }
 
+/** Segmented control / tabs. Arrow keys move the selection; the bubble slides. */
 export function Segmented({ options, value, onChange, label, className = '' }) {
   const ref = useRef(null)
   const indicator = useSlidingIndicator(ref, '[aria-selected="true"]', value)
-  const onKeyDown = (e) => {
-    const i = options.findIndex((o) => o.value === value)
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      e.preventDefault()
-      const next = options[(i + (e.key === 'ArrowRight' ? 1 : options.length - 1)) % options.length]
-      onChange(next.value)
-      ref.current?.querySelector(`[data-value="${CSS.escape(String(next.value))}"]`)?.focus()
+  // When the strip is wider than the screen, keep the selected item in view. Only the strip
+  // scrolls sideways; scrollIntoView would also move the page.
+  // Runs again when the item changes size (the web font arriving makes labels wider).
+  useEffect(() => {
+    const box = ref.current
+    const el = box?.querySelector('[aria-selected="true"]')
+    if (!box || !el) return
+    const reveal = () => {
+      if (box.scrollWidth <= box.clientWidth) return
+      const left = el.offsetLeft - 8
+      const right = el.offsetLeft + el.offsetWidth + 8
+      if (left < box.scrollLeft) box.scrollLeft = left
+      else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth
     }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [value])
+  const select = (next) => {
+    if (next === value) return
+    holdPosition(ref.current)
+    onChange(next)
+  }
+  const onKeyDown = (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+    e.preventDefault()
+    const i = options.findIndex((o) => o.value === value)
+    const next = options[(i + (e.key === 'ArrowRight' ? 1 : options.length - 1)) % options.length]
+    select(next.value)
+    ref.current?.querySelector(`[data-value="${CSS.escape(String(next.value))}"]`)?.focus()
   }
   return (
     <div className={`seg ${className}`} role="tablist" aria-label={label} ref={ref} onKeyDown={onKeyDown}>
@@ -92,14 +151,9 @@ export function Segmented({ options, value, onChange, label, className = '' }) {
       )}
       {options.map((o) => (
         <button
-          key={o.value}
-          type="button"
-          role="tab"
-          data-value={o.value}
-          className="seg-item"
-          aria-selected={o.value === value}
-          tabIndex={o.value === value ? 0 : -1}
-          onClick={() => onChange(o.value)}
+          key={o.value} type="button" role="tab" data-value={o.value} className="seg-item"
+          aria-selected={o.value === value} tabIndex={o.value === value ? 0 : -1}
+          onClick={() => select(o.value)}
         >
           {o.label}
         </button>
@@ -108,80 +162,88 @@ export function Segmented({ options, value, onChange, label, className = '' }) {
   )
 }
 
-/** App-drawn dropdown (no native <select>): Enter/Space/arrows/Esc work, click outside closes. */
-export function Menu({ label, value, options, onChange, buttonLabel, align = 'left' }) {
-  const [open, setOpen] = useState(false)
+/* ---------- menu (app-drawn dropdown, never a native <select>) ---------- */
+
+const EXIT_MS = { menu: 100, dialog: 150 }
+
+export function Menu({ label, value, options, onChange, buttonLabel, align = 'left', className = 'btn outline compact' }) {
+  const [state, setState] = useState('closed')   // closed | open | closing
   const [active, setActive] = useState(0)
   const [place, setPlace] = useState(null)
   const ref = useRef(null)
   const current = options.find((o) => o.value === value)
+  const open = state === 'open'
 
-  // The list is positioned against the window (position: fixed), so a scrolling table
-  // around the button cannot clip it. It closes on scroll or resize instead of drifting.
+  const close = useCallback(() => {
+    setState((s) => (s === 'open' ? 'closing' : s))
+    setTimeout(() => setState((s) => (s === 'closing' ? 'closed' : s)), EXIT_MS.menu)
+  }, [])
+
+  // Positioned against the window, so a scrolling table around the button cannot clip it.
+  // It closes on scroll or resize instead of drifting away from its button.
   useLayoutEffect(() => {
     if (!open) return
     const rect = ref.current.querySelector('button').getBoundingClientRect()
-    const listHeight = options.length * 40 + 10
+    const listHeight = Math.min(320, options.length * 40 + 10)
     const below = rect.bottom + 4 + listHeight <= window.innerHeight
     setPlace({
       top: below ? rect.bottom + 4 : Math.max(8, rect.top - 4 - listHeight),
-      left: align === 'right' ? 'auto' : rect.left,
-      right: align === 'right' ? window.innerWidth - rect.right : undefined,
-      minWidth: rect.width,
+      left: align === 'right' ? 'auto' : Math.max(8, rect.left),
+      right: align === 'right' ? Math.max(8, window.innerWidth - rect.right) : undefined,
+      minWidth: Math.max(rect.width, 160),
+      transformOrigin: `${align === 'right' ? 'right' : 'left'} ${below ? 'top' : 'bottom'}`,
     })
   }, [open, align, options.length])
 
   useEffect(() => {
     if (!open) return
-    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    const dismiss = () => setOpen(false)
-    document.addEventListener('pointerdown', close)
-    window.addEventListener('resize', dismiss)
-    window.addEventListener('scroll', dismiss, true)
+    const outside = (e) => { if (!ref.current?.contains(e.target)) close() }
+    window.addEventListener('pointerdown', outside)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
     return () => {
-      document.removeEventListener('pointerdown', close)
-      window.removeEventListener('resize', dismiss)
-      window.removeEventListener('scroll', dismiss, true)
+      window.removeEventListener('pointerdown', outside)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
     }
-  }, [open])
+  }, [open, close])
 
   const choose = (option) => {
-    setOpen(false)
+    close()
     ref.current?.querySelector('button')?.focus()
-    if (option.value !== value) onChange(option.value)
+    if (option.value === value) return
+    holdPosition(ref.current)   // a filter that shortens the list must not move the page
+    onChange(option.value)
+  }
+
+  const openList = () => {
+    setActive(Math.max(0, options.findIndex((o) => o.value === value)))
+    setState('open')
   }
 
   const onKeyDown = (e) => {
-    if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault()
-      setActive(Math.max(0, options.findIndex((o) => o.value === value)))
-      setOpen(true)
-    } else if (open) {
-      if (e.key === 'Escape') { e.preventDefault(); setOpen(false) }
+    if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openList() }
+    else if (open) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
       else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % options.length) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a - 1 + options.length) % options.length) }
       else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(options[active]) }
-      else if (e.key === 'Tab') setOpen(false)
+      else if (e.key === 'Tab') close()
     }
   }
 
   return (
     <div className="menu" ref={ref} onKeyDown={onKeyDown}>
-      <button
-        type="button" className="btn" aria-haspopup="listbox" aria-expanded={open} aria-label={label}
-        onClick={() => { setActive(Math.max(0, options.findIndex((o) => o.value === value))); setOpen((o) => !o) }}
-      >
+      <button type="button" className={`menu-trigger ${className}`} aria-haspopup="listbox" aria-expanded={open} aria-label={label}
+        onClick={() => (open ? close() : openList())}>
         {buttonLabel ?? current?.label ?? label}
-        <span className="muted" style={{ display: 'inline-flex' }}><ChevronIcon /></span>
+        <span className="chev"><ChevronIcon /></span>
       </button>
-      {open && place && (
-        <ul className="menu-list" role="listbox" aria-label={label} style={{ position: 'fixed', ...place }}>
+      {state !== 'closed' && place && (
+        <ul className={`menu-list${state === 'closing' ? ' closing' : ''}`} role="listbox" aria-label={label} style={place}>
           {options.map((o, i) => (
-            <li
-              key={String(o.value)} role="option" aria-selected={o.value === value}
-              className={i === active ? 'active' : ''}
-              onPointerEnter={() => setActive(i)} onClick={() => choose(o)}
-            >
+            <li key={String(o.value)} role="option" aria-selected={o.value === value}
+              className={i === active ? 'active' : ''} onPointerEnter={() => setActive(i)} onClick={() => choose(o)}>
               {o.label}
             </li>
           ))}
@@ -191,39 +253,148 @@ export function Menu({ label, value, options, onChange, buttonLabel, align = 'le
   )
 }
 
-export function Dialog({ title, onClose, children }) {
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose()
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+/* ---------- dialog ---------- */
+
+const FOCUSABLE = 'button:not([disabled]), [href], textarea, input, [tabindex]:not([tabindex="-1"])'
+
+/**
+ * Closable with X, Esc and a click on the backdrop. Focus stays inside while it is open
+ * and returns to where it was afterwards. `children` is a function that gets `close`, so a
+ * Cancel button plays the same exit animation as Esc.
+ */
+export function Dialog({ title, onClose, children, width }) {
+  const [closing, setClosing] = useState(false)
+  const box = useRef(null)
+  const close = useCallback(() => {
+    setClosing(true)
+    setTimeout(onClose, EXIT_MS.dialog)
   }, [onClose])
+
+  useEffect(() => {
+    const before = document.activeElement
+    const first = box.current?.querySelector('[data-autofocus]') ?? box.current?.querySelector(FOCUSABLE)
+    first?.focus()
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = ''
+      before?.focus?.()
+    }
+  }, [])
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); close() }
+    if (e.key !== 'Tab') return
+    const items = [...box.current.querySelectorAll(FOCUSABLE)]
+    if (!items.length) return
+    const [first, last] = [items[0], items[items.length - 1]]
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+  }
+
   return (
-    <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+    <div className={`overlay${closing ? ' closing' : ''}`} onPointerDown={(e) => e.target === e.currentTarget && close()} onKeyDown={onKeyDown}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" ref={box} style={width ? { width: `min(${width}px, 100%)` } : undefined}>
         <div className="row between">
-          <h3>{title}</h3>
-          <button type="button" className="btn ghost" aria-label="Close" onClick={onClose}><CrossIcon size={14} /></button>
+          <h2 id="dialog-title">{title}</h2>
+          <button type="button" className="btn ghost icon" aria-label="Close" onClick={close}><CrossIcon size={14} /></button>
         </div>
-        {children}
+        {children(close)}
       </div>
     </div>
   )
 }
 
-export function Skeleton({ height = 48, count = 1 }) {
+/* ---------- loading: never blank for long, never a spinner ---------- */
+
+/**
+ * True while a skeleton should show: only after 120 ms of waiting (fast loads never flash
+ * it), and once shown it stays at least 300 ms so it doesn't blink on and off.
+ */
+export function useSkeleton(waiting) {
+  const [show, setShow] = useState(false)
+  const shownAt = useRef(0)
+  useEffect(() => {
+    if (waiting && !show) {
+      const t = setTimeout(() => { shownAt.current = performance.now(); setShow(true) }, 120)
+      return () => clearTimeout(t)
+    }
+    if (!waiting && show) {
+      const t = setTimeout(() => setShow(false), Math.max(0, 300 - (performance.now() - shownAt.current)))
+      return () => clearTimeout(t)
+    }
+  }, [waiting, show])
+  return show
+}
+
+/** Shows `skeleton` while the first load is slow, then the content with a short fade. */
+export function Loading({ waiting, skeleton, minHeight = 0, children }) {
+  const showSkeleton = useSkeleton(waiting)
+  if (showSkeleton) return <div className="sk-fade" aria-busy="true" aria-label="Loading">{skeleton}</div>
+  if (waiting) return <div style={{ minHeight }} aria-busy="true" />
+  return <div className="content-in">{children()}</div>
+}
+
+export function TableSkeleton({ rows = 4, cols = [2, 1, 1, 1] }) {
+  const template = cols.map((c) => `${c}fr`).join(' ')
   return (
-    <div className="stack" aria-busy="true" aria-label="Loading">
-      {Array.from({ length: count }, (_, i) => <div key={i} className="skeleton" style={{ height }} />)}
+    <div className="skeleton-wrap">
+      <div className="sk sk-head" />
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="sk-row" style={{ '--cols': template }}>
+          {cols.map((_, j) => <div key={j} className="sk" style={{ width: `${60 + ((i * 7 + j * 13) % 35)}%` }} />)}
+        </div>
+      ))}
     </div>
   )
 }
+
+export function BlockSkeleton({ height = 400 }) {
+  return <div className="sk" style={{ height }} />
+}
+
+export function LinesSkeleton({ lines = 5 }) {
+  return (
+    <div className="skeleton-wrap" style={{ gap: 18 }}>
+      {Array.from({ length: lines }, (_, i) => (
+        <div key={i} className="stack tight">
+          <div className="sk" style={{ height: 10, width: '40%' }} />
+          <div className="sk" style={{ height: 18, width: `${55 + ((i * 17) % 35)}%` }} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/* ---------- messages ---------- */
 
 export function ErrorNotice({ error, onRetry }) {
   if (!error) return null
   return (
     <div className="notice error row between" role="alert">
-      <span>{error.message}</span>
-      {onRetry && <button type="button" className="btn" onClick={onRetry}>Try again</button>}
+      <span className="notice-body">{error.message} Check that the server is running, then try again.</span>
+      {onRetry && <button type="button" className="btn outline compact" onClick={onRetry}>Try again</button>}
     </div>
+  )
+}
+
+/** Centred: one quiet icon, a heading, one line, at most one call to action. */
+export function EmptyState({ icon, title, children, action }) {
+  return (
+    <div className="empty">
+      {icon}
+      <h3>{title}</h3>
+      {children && <p className="small">{children}</p>}
+      {action}
+    </div>
+  )
+}
+
+/** A button that keeps its label while busy, adds a small spinner and ends with "…". */
+export function BusyButton({ busy, busyLabel, children, className = 'btn primary', ...rest }) {
+  return (
+    <button className={className} disabled={busy} aria-busy={busy || undefined} {...rest}>
+      {busy && <span className="spinner" aria-hidden="true" />}
+      {busy ? busyLabel : children}
+    </button>
   )
 }

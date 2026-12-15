@@ -3,10 +3,14 @@ import { api } from '../api.js'
 import { useApp } from '../App.jsx'
 import { useApi } from '../useApi.js'
 import { hz, mm, projectPath } from '../format.js'
-import { ErrorNotice, PartThumb, Skeleton, StatusBadge, TrendText } from '../components/ui.jsx'
+import { UploadIcon } from '../components/icons.jsx'
+import { EmptyState, ErrorNotice, Loading, PartThumb, StatusBadge, TableSkeleton, TrendText } from '../components/ui.jsx'
+
+/** Holds the number's place while the first load runs, so nothing shifts when it arrives. */
+const ValueSkeleton = () => <span className="sk" style={{ display: 'inline-block', width: 28, height: 22, verticalAlign: 'middle' }} />
 
 export default function OverviewPage() {
-  const { criterion, projects } = useApp()
+  const { projects } = useApp()
   const files = useApi(() => api.importFiles(), [])
   const list = projects.data ?? []
   const fileList = files.data ?? []
@@ -21,95 +25,101 @@ export default function OverviewPage() {
   const notPassing = list.filter((p) => p.latest && p.latest.status !== 'PASS').length
   const openDemands = list.reduce((n, p) => n + p.open_demands, 0)
   const fileProblems = fileList.filter((f) => f.status === 'error' || f.status === 'missing').length
+  const ready = projects.data && files.data
 
   return (
     <div className="page">
       <div className="page-head">
         <h1>Overview</h1>
-        <p>Each component&apos;s assessment in every revision. Select a cell to inspect the response.</p>
+        <p>Every component in every revision, judged against the review criterion. Select a result to see its response.</p>
       </div>
 
-      <div className="kpis">
-        <div className="card kpi">
-          <span className="label">Components not passing in their latest revision</span>
-          <span className="value">{list.length ? notPassing : 'n/a'}<small>of {list.length}</small></span>
+      <section className="card" aria-label="Summary">
+        <div className="summary">
+          <div className="summary-item">
+            <span className="label">Components not passing in their latest revision</span>
+            <span className="value">{ready ? notPassing : <ValueSkeleton />} <span className="of">of {list.length}</span></span>
+          </div>
+          <div className="summary-item">
+            <span className="label">Open demands</span>
+            <span className="value">{ready ? openDemands : <ValueSkeleton />}</span>
+            <Link className="small" to="/demands?status=Open">View open demands</Link>
+          </div>
+          <div className="summary-item">
+            <span className="label">Files with import problems</span>
+            <span className={`value${fileProblems ? ' bad' : ''}`}>{ready ? fileProblems : <ValueSkeleton />}</span>
+            <Link className="small" to="/imports">{fileProblems ? 'See what went wrong' : 'View imports'}</Link>
+          </div>
         </div>
-        <div className="card kpi">
-          <span className="label">Open demands</span>
-          <Link className="value" to="/demands">{openDemands}</Link>
-        </div>
-        <div className="card kpi">
-          <span className="label">Files with import problems</span>
-          {fileProblems ? <Link className="value" to="/imports">{fileProblems}</Link> : <span className="value">0</span>}
-        </div>
-      </div>
+      </section>
 
       <section className="card" aria-labelledby="matrix-title">
-        <h3 id="matrix-title">Assessment matrix</h3>
+        <div className="card-head">
+          <div>
+            <h2 id="matrix-title">Assessment matrix</h2>
+            <p>Peak in the assessed range and where it occurs. Lower is better; changes of 0.05&nbsp;mm or less count as unchanged.</p>
+          </div>
+        </div>
         <ErrorNotice error={projects.error} onRetry={projects.reload} />
         <ErrorNotice error={files.error} onRetry={files.reload} />
-        {projects.loading && !projects.data ? <Skeleton count={4} /> : list.length === 0 ? (
-          <div className="empty">
-            <h3>No results yet</h3>
-            <p className="muted">
-              {fileProblems ? `${fileProblems} file${fileProblems === 1 ? '' : 's'} could not be imported. See Imports for the reasons.` : 'Import the CSV files to fill the database.'}
-            </p>
-            <Link className="btn primary" to="/imports">Go to imports</Link>
-          </div>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Project / component</th>
-                  {revisions.map((r) => <th key={r} scope="col">{r}</th>)}
-                  <th scope="col" className="hide-sm">First to latest</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((p) => {
-                  const byRev = Object.fromEntries(p.revisions.map((r) => [r.revision, r]))
-                  return (
-                    <tr key={p.name} className="hoverable">
-                      <th scope="row" style={{ background: 'transparent', height: 'auto', borderBottom: 0, fontSize: 14 }}>
-                        <Link className="part-cell" to={projectPath(p.name, p.latest?.revision)}>
-                          <PartThumb name={p.name} src={p.image_url} />{p.name}
-                        </Link>
-                      </th>
-                      {revisions.map((rev) => {
-                        const r = byRev[rev]
-                        return (
-                          <td key={rev}>
-                            {r ? (
-                              <>
-                                <Link className="cell-link num" to={projectPath(p.name, rev)}
-                                  aria-label={`${p.name} ${rev}: ${r.status}, peak ${mm(r.peak_magnitude_mm)} at ${hz(r.peak_frequency_hz)}`}>
-                                  <StatusBadge status={r.status} />
-                                  <span>{mm(r.peak_magnitude_mm)}</span>
-                                  <span className="muted">@ {hz(r.peak_frequency_hz)}</span>
-                                </Link>
-                                {failedFiles.has(`${p.name}|${rev}`) && (
-                                  <div><Link to="/imports" className="small neg">Re-import failed; showing the last valid import</Link></div>
-                                )}
-                              </>
-                            ) : failedFiles.has(`${p.name}|${rev}`)
-                              ? <Link to="/imports" className="small">Import failed, see Imports</Link>
-                              : <span className="muted small">No file</span>}
-                          </td>
-                        )
-                      })}
-                      <td className="hide-sm"><TrendText trend={p.first_to_latest_trend} delta={p.first_to_latest_delta_mm ?? undefined} /></td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className="card-foot">
-          Values are the peak magnitude within the assessed range and the frequency where it occurs.
-          {criterion && ` Lower is better; changes of ${criterion.trend_tolerance_mm} mm or less count as unchanged.`}
-        </p>
+        <Loading waiting={!projects.data && !projects.error} minHeight={240} skeleton={<TableSkeleton rows={3} cols={[2, 2, 2, 2, 1]} />}>
+          {() => list.length === 0 ? (
+            <EmptyState icon={<UploadIcon />} title="No results yet"
+              action={<Link className="btn primary" to="/imports">Go to imports</Link>}>
+              {fileProblems
+                ? `${fileProblems} file${fileProblems === 1 ? '' : 's'} could not be imported. The Imports page lists the reasons.`
+                : 'Import the CSV files to fill the database.'}
+            </EmptyState>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Component</th>
+                    {revisions.map((r) => <th key={r} scope="col">{r}</th>)}
+                    <th scope="col" className="hide-sm">First to latest</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((p) => {
+                    const byRev = Object.fromEntries(p.revisions.map((r) => [r.revision, r]))
+                    return (
+                      <tr key={p.name} className="hoverable">
+                        <th scope="row">
+                          <Link className="part-cell" to={projectPath(p.name, p.latest?.revision)}>
+                            <PartThumb name={p.name} src={p.image_url} />{p.name}
+                          </Link>
+                        </th>
+                        {revisions.map((rev) => {
+                          const r = byRev[rev]
+                          const failed = failedFiles.has(`${p.name}|${rev}`)
+                          return (
+                            <td key={rev}>
+                              {r ? (
+                                <div className="stack tight">
+                                  <Link className="cell-link num" to={projectPath(p.name, rev)}
+                                    aria-label={`${p.name} ${rev}: ${r.status}, peak ${mm(r.peak_magnitude_mm)} at ${hz(r.peak_frequency_hz)}`}>
+                                    <StatusBadge status={r.status} />
+                                    <span>{mm(r.peak_magnitude_mm)}</span>
+                                    <span className="muted">at {hz(r.peak_frequency_hz)}</span>
+                                  </Link>
+                                  {failed && <Link to="/imports" className="small bad">Re-import failed; last valid import shown</Link>}
+                                </div>
+                              ) : failed
+                                ? <Link to="/imports" className="small bad">Import failed, see Imports</Link>
+                                : <span className="muted small">No file</span>}
+                            </td>
+                          )
+                        })}
+                        <td className="hide-sm"><TrendText trend={p.first_to_latest_trend} delta={p.first_to_latest_delta_mm ?? undefined} /></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Loading>
       </section>
     </div>
   )

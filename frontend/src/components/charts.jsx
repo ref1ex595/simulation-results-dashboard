@@ -1,20 +1,42 @@
-// Charts, built with Recharts. Colours come from the CSS tokens (SVG attributes cannot use var()).
-import { useState } from 'react'
+// Charts, built with Recharts. This module is loaded lazily (see LazyCharts.jsx), so the
+// first screen does not wait for the chart library. Colours come from the CSS tokens and are
+// read again whenever the theme changes (SVG attributes cannot use var() directly).
+import { useEffect, useMemo, useState } from 'react'
 import {
   CartesianGrid, Label, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { hz, mm, signedMm, trimNumber } from '../format.js'
+import { useApp } from '../App.jsx'
+import { hz, mm, mmNumber, signedMm, STATUS_TEXT, trimNumber } from '../format.js'
 
-const TOKENS = ['--chart-selected', '--chart-base', '--chart-other', '--chart-limit', '--chart-range', '--chart-above',
-  '--chart-grid', '--text', '--muted', '--fail-text', '--pass-text', '--card']
+const FULL = ['chart-selected', 'chart-base', 'chart-other', 'chart-limit', 'chart-range', 'chart-above', 'chart-grid']
+const HSL = ['fg', 'muted', 'bad', 'ok', 'card', 'warn']
 
 function useChartColors() {
-  const [colors] = useState(() => {
+  const { theme } = useApp()
+  return useMemo(() => {
     const css = getComputedStyle(document.documentElement)
-    return Object.fromEntries(TOKENS.map((t) => [t.slice(2), css.getPropertyValue(t).trim()]))
-  })
-  return colors
+    const out = Object.fromEntries(FULL.map((t) => [t, css.getPropertyValue(`--${t}`).trim()]))
+    for (const t of HSL) out[t] = `hsl(${css.getPropertyValue(`--${t}`).trim()})`
+    return out
+    // `theme` is the reason to read again: the same names hold other colours in dark mode.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theme])
+}
+
+const AXIS_FONT = { fontSize: 12, fontFamily: 'inherit' }
+
+/** Phone width: the shaded band gets too thin to carry its own labels. */
+function useNarrow() {
+  const query = '(max-width: 640px)'
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const m = window.matchMedia(query)
+    const update = () => setNarrow(m.matches)
+    m.addEventListener('change', update)
+    return () => m.removeEventListener('change', update)
+  }, [])
+  return narrow
 }
 
 function niceStep(span) {
@@ -29,16 +51,16 @@ function ticksFor(min, max) {
   return Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step)
 }
 
-/** A text label with a white backing, so it stays readable over lines and shading. */
-function TagLabel({ viewBox, value, color }) {
+/** A text label on a card-coloured backing, so it stays readable over lines and shading. */
+function TagLabel({ viewBox, value, color, backing }) {
   if (!viewBox) return null
-  const x = viewBox.x + (viewBox.width ?? 0) + 8
+  const x = viewBox.x + (viewBox.width ?? 0) + 10
   const y = viewBox.y + (viewBox.height ?? 0) / 2
-  const width = value.length * 6.7 + 10
+  const width = value.length * 6.8 + 12
   return (
     <g>
-      <rect x={x} y={y - 11} width={width} height={22} rx={4} fill="#ffffff" fillOpacity={0.92} />
-      <text x={x + 5} y={y + 4} fontSize={12} fontWeight={600} fill={color}>{value}</text>
+      <rect x={x} y={y - 12} width={width} height={24} rx={4} fill={backing} fillOpacity={0.94} />
+      <text x={x + 6} y={y + 4} fontSize={12} fontWeight={600} fill={color}>{value}</text>
     </g>
   )
 }
@@ -47,7 +69,7 @@ function ResponseTooltip({ active, payload, label, series }) {
   if (!active || !payload?.length) return null
   return (
     <div className="chart-tip num">
-      <div className="caption">{hz(label)}</div>
+      <div className="caption muted">{hz(label)}</div>
       {payload.filter((p) => p.value !== null && p.value !== undefined).map((p) => {
         const s = series.find((x) => x.key === p.dataKey)
         return <div key={p.dataKey}>{s?.label}: {mm(p.value)}</div>
@@ -66,6 +88,8 @@ const ROLE_ORDER = { other: 0, base: 1, selected: 2 }
  */
 export function ResponseChart({ series, criterion, focus = false }) {
   const c = useChartColors()
+  const narrow = useNarrow()
+  const bandLabels = !narrow || focus   // in focus view the band fills the chart, so its labels fit again
   if (!criterion || !series.length) return null
   const ordered = [...series].sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role])
   const colorOf = (s) => (s.role === 'selected' ? c['chart-selected'] : s.role === 'base' ? c['chart-base'] : c['chart-other'])
@@ -86,6 +110,7 @@ export function ResponseChart({ series, criterion, focus = false }) {
   const yMax = ticks[ticks.length - 1]
   const selected = series.find((s) => s.role === 'selected')
   const base = series.find((s) => s.role === 'base')
+  const tick = { ...AXIS_FONT, fill: c.muted }
 
   return (
     <div className="stack" style={{ gap: 12 }}>
@@ -103,26 +128,26 @@ export function ResponseChart({ series, criterion, focus = false }) {
           <LineChart data={data} margin={{ top: 12, right: 24, bottom: 24, left: 8 }}>
             <CartesianGrid stroke={c['chart-grid']} strokeDasharray="3 3" />
             <ReferenceArea x1={criterion.range_min_hz} x2={criterion.range_max_hz} y1={0} y2={yMax} fill={c['chart-range']} fillOpacity={1} ifOverflow="hidden">
-              <Label value={`Assessed range ${trimNumber(criterion.range_min_hz)}-${trimNumber(criterion.range_max_hz)} Hz`} position="insideTopLeft" fill={c.text} fontSize={12} fontWeight={500} />
+              {bandLabels && <Label value={`Assessed range ${trimNumber(criterion.range_min_hz)} to ${trimNumber(criterion.range_max_hz)} Hz`} position="insideTopLeft" fill={c.fg} fontSize={12} fontWeight={500} />}
             </ReferenceArea>
             <ReferenceArea x1={criterion.range_min_hz} x2={criterion.range_max_hz} y1={criterion.limit_mm} y2={yMax} fill={c['chart-above']} fillOpacity={1} ifOverflow="hidden">
-              <Label value="Above limit" position="insideLeft" fill={c['fail-text']} fontSize={12} fontWeight={500} />
+              {bandLabels && <Label value="Above limit" position="insideLeft" fill={c.bad} fontSize={12} fontWeight={500} />}
             </ReferenceArea>
-            <XAxis dataKey="f" type="number" domain={[0, maxF]} allowDataOverflow tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} tickLine={false}>
-              <Label value="Frequency [Hz]" position="bottom" offset={6} fill={c.text} fontSize={12} fontWeight={600} />
+            <XAxis dataKey="f" type="number" domain={[0, maxF]} allowDataOverflow tick={tick} stroke={c['chart-grid']} tickLine={false}>
+              <Label value="Frequency [Hz]" position="bottom" offset={6} fill={c.fg} fontSize={12} fontWeight={500} />
             </XAxis>
-            <YAxis domain={[0, yMax]} ticks={ticks} tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} tickLine={false} width={48}>
-              <Label value="Magnitude [mm]" angle={-90} position="insideLeft" offset={8} fill={c.text} fontSize={12} fontWeight={600} style={{ textAnchor: 'middle' }} />
+            <YAxis domain={[0, yMax]} ticks={ticks} tick={tick} stroke={c['chart-grid']} tickLine={false} width={48}>
+              <Label value="Magnitude [mm]" angle={-90} position="insideLeft" offset={8} fill={c.fg} fontSize={12} fontWeight={500} style={{ textAnchor: 'middle' }} />
             </YAxis>
             <ReferenceLine y={criterion.limit_mm} stroke={c['chart-limit']} strokeDasharray="6 4" strokeWidth={1.5} ifOverflow="extendDomain">
-              <Label value={`Limit ${trimNumber(criterion.limit_mm)} mm`} position="insideBottomLeft" fill={c.text} fontSize={12} fontWeight={600} />
+              <Label value={`Limit ${trimNumber(criterion.limit_mm)} mm`} position="insideBottomLeft" fill={c.fg} fontSize={12} fontWeight={600} />
             </ReferenceLine>
-            <Tooltip content={<ResponseTooltip series={series} />} />
+            <Tooltip content={<ResponseTooltip series={series} />} cursor={{ stroke: c['chart-limit'], strokeOpacity: 0.3 }} />
             {ordered.map((s) => (
               <Line
                 key={s.key} dataKey={s.key} name={s.label} type="linear" connectNulls isAnimationActive={false}
                 stroke={colorOf(s)} strokeWidth={s.role === 'selected' ? 2.5 : s.role === 'base' ? 2 : 1.5}
-                dot={{ r: s.role === 'other' ? 2 : 3.5, fill: colorOf(s), strokeWidth: 0 }} activeDot={{ r: 5 }}
+                dot={{ r: s.role === 'other' ? 2 : 3.5, fill: colorOf(s), strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 0 }}
               />
             ))}
             {base?.peak && base.peak.f <= maxF && (
@@ -130,7 +155,7 @@ export function ResponseChart({ series, criterion, focus = false }) {
             )}
             {selected?.peak && selected.peak.f <= maxF && (
               <ReferenceDot x={selected.peak.f} y={selected.peak.m} r={7} fill="none" stroke={c['chart-selected']} strokeWidth={2.5}
-                label={<TagLabel value={`Peak ${mm(selected.peak.m)} @ ${hz(selected.peak.f)}`} color={c.text} />} />
+                label={<TagLabel value={`Peak ${mm(selected.peak.m)} @ ${hz(selected.peak.f)}`} color={c.fg} backing={c.card} />} />
             )}
           </LineChart>
         </ResponsiveContainer>
@@ -139,10 +164,10 @@ export function ResponseChart({ series, criterion, focus = false }) {
   )
 }
 
-function DiffDot({ cx, cy, payload, color }) {
+function DiffDot({ cx, cy, payload, color, backing }) {
   if (cx === undefined || cy === undefined) return null
   return payload.interpolated
-    ? <circle cx={cx} cy={cy} r={4} fill="#ffffff" stroke={color} strokeWidth={1.8} />
+    ? <circle cx={cx} cy={cy} r={4} fill={backing} stroke={color} strokeWidth={1.8} />
     : <circle cx={cx} cy={cy} r={3.5} fill={color} />
 }
 
@@ -154,6 +179,7 @@ export function DifferenceChart({ points, criterion, baseLabel, targetLabel }) {
   const ticks = ticksFor(-extent, extent)
   const maxF = Math.max(...points.map((p) => p.frequency_hz))
   const data = points.map((p) => ({ f: p.frequency_hz, d: p.delta_mm, interpolated: p.interpolated }))
+  const tick = { ...AXIS_FONT, fill: c.muted }
   return (
     <div className="chart-box medium" role="img"
       aria-label={`Change in magnitude, ${targetLabel} minus ${baseLabel}, across frequency.`}>
@@ -161,31 +187,41 @@ export function DifferenceChart({ points, criterion, baseLabel, targetLabel }) {
         <LineChart data={data} margin={{ top: 8, right: 16, bottom: 24, left: 8 }}>
           <CartesianGrid stroke={c['chart-grid']} strokeDasharray="3 3" />
           <ReferenceArea x1={criterion.range_min_hz} x2={criterion.range_max_hz} fill={c['chart-range']} fillOpacity={1} ifOverflow="hidden" />
-          <XAxis dataKey="f" type="number" domain={[0, maxF]} tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} tickLine={false}>
-            <Label value="Frequency [Hz]" position="bottom" offset={6} fill={c.text} fontSize={12} fontWeight={600} />
+          <XAxis dataKey="f" type="number" domain={[0, maxF]} tick={tick} stroke={c['chart-grid']} tickLine={false}>
+            <Label value="Frequency [Hz]" position="bottom" offset={6} fill={c.fg} fontSize={12} fontWeight={500} />
           </XAxis>
-          <YAxis domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} tickLine={false} width={56}>
-            <Label value={`${targetLabel} - ${baseLabel} [mm]`} angle={-90} position="insideLeft" offset={8} fill={c.text} fontSize={12} fontWeight={600} style={{ textAnchor: 'middle' }} />
+          <YAxis domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} tick={tick} stroke={c['chart-grid']} tickLine={false} width={56}>
+            <Label value={`${targetLabel} minus ${baseLabel} [mm]`} angle={-90} position="insideLeft" offset={8} fill={c.fg} fontSize={12} fontWeight={500} style={{ textAnchor: 'middle' }} />
           </YAxis>
           <ReferenceLine y={0} stroke={c['chart-limit']} strokeWidth={1} />
-          <Tooltip content={({ active, payload }) => active && payload?.length ? (
+          <Tooltip cursor={{ stroke: c['chart-limit'], strokeOpacity: 0.3 }} content={({ active, payload }) => active && payload?.length ? (
             <div className="chart-tip num">
-              <div className="caption">{hz(payload[0].payload.f)}</div>
+              <div className="caption muted">{hz(payload[0].payload.f)}</div>
               <div>{signedMm(payload[0].payload.d)}{payload[0].payload.interpolated ? ' (uses an estimate)' : ''}</div>
             </div>
           ) : null} />
           <Line dataKey="d" type="linear" stroke={c['chart-selected']} strokeWidth={2} isAnimationActive={false}
-            dot={(props) => <DiffDot key={props.index} {...props} color={c['chart-selected']} />} activeDot={{ r: 5 }} />
+            dot={(props) => <DiffDot key={props.index} {...props} color={c['chart-selected']} backing={c.card} />} activeDot={{ r: 5, strokeWidth: 0 }} />
         </LineChart>
       </ResponsiveContainer>
     </div>
   )
 }
 
+/** Pass is a round dot, fail a diamond, so the two differ in shape as well as in colour. */
 function TrendDot({ cx, cy, payload, colors }) {
   if (cx === undefined || cy === undefined || payload.peak === null) return null
-  const color = payload.status === 'PASS' ? colors['pass-text'] : payload.status === 'FAIL' ? colors['fail-text'] : colors.muted
+  if (payload.status === 'FAIL') {
+    return <rect x={cx - 5} y={cy - 5} width={10} height={10} fill={colors.bad} stroke={colors.card} strokeWidth={2} transform={`rotate(45 ${cx} ${cy})`} />
+  }
+  const color = payload.status === 'PASS' ? colors.ok : colors.warn
   return <circle cx={cx} cy={cy} r={5.5} fill={color} stroke={colors.card} strokeWidth={2} />
+}
+
+function TrendLabel({ x, y, index, data, color }) {
+  const d = data[index]
+  if (!d || d.peak === null || x === undefined) return null
+  return <text x={x} y={y - 14} textAnchor="middle" fontSize={12} fontWeight={500} fill={color}>{`${mmNumber(d.peak)}, ${STATUS_TEXT[d.status] ?? d.status}`}</text>
 }
 
 /** Peak (in the assessed range) per revision, against the limit: one component over time. */
@@ -193,29 +229,30 @@ export function PeakTrendChart({ entries, criterion }) {
   const c = useChartColors()
   if (!criterion || !entries.length) return null
   const data = entries.map((e) => ({ revision: e.revision, peak: e.peak, status: e.status }))
-  const ticks = ticksFor(0, Math.max(criterion.limit_mm, ...data.map((d) => d.peak ?? 0)) * 1.15)
+  const ticks = ticksFor(0, Math.max(criterion.limit_mm, ...data.map((d) => d.peak ?? 0)) * 1.2)
+  const tick = { ...AXIS_FONT, fill: c.muted }
   return (
     <div className="chart-box small" role="img"
-      aria-label={`Peak per revision: ${data.map((d) => `${d.revision} ${mm(d.peak)} ${d.status}`).join(', ')}`}>
+      aria-label={`Peak per revision: ${data.map((d) => `${d.revision} ${mm(d.peak)} ${STATUS_TEXT[d.status] ?? d.status}`).join(', ')}`}>
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 24, right: 24, bottom: 8, left: 8 }}>
+        <LineChart data={data} margin={{ top: 28, right: 32, bottom: 8, left: 8 }}>
           <CartesianGrid stroke={c['chart-grid']} strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey="revision" tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} tickLine={false} padding={{ left: 24, right: 24 }} />
-          <YAxis domain={[0, ticks[ticks.length - 1]]} ticks={ticks} tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} tickLine={false} width={48}>
-            <Label value="Peak [mm]" angle={-90} position="insideLeft" offset={8} fill={c.text} fontSize={12} fontWeight={600} style={{ textAnchor: 'middle' }} />
+          <XAxis dataKey="revision" tick={tick} stroke={c['chart-grid']} tickLine={false} padding={{ left: 40, right: 40 }} />
+          <YAxis domain={[0, ticks[ticks.length - 1]]} ticks={ticks} tick={tick} stroke={c['chart-grid']} tickLine={false} width={48}>
+            <Label value="Peak [mm]" angle={-90} position="insideLeft" offset={8} fill={c.fg} fontSize={12} fontWeight={500} style={{ textAnchor: 'middle' }} />
           </YAxis>
           <ReferenceLine y={criterion.limit_mm} stroke={c['chart-limit']} strokeDasharray="6 4" strokeWidth={1.5}>
-            <Label value={`Limit ${trimNumber(criterion.limit_mm)} mm`} position="insideBottomLeft" fill={c.text} fontSize={12} fontWeight={600} />
+            <Label value={`Limit ${trimNumber(criterion.limit_mm)} mm`} position="insideBottomLeft" fill={c.fg} fontSize={12} fontWeight={600} />
           </ReferenceLine>
-          <Tooltip content={({ active, payload }) => active && payload?.length ? (
+          <Tooltip cursor={{ stroke: c['chart-limit'], strokeOpacity: 0.3 }} content={({ active, payload }) => active && payload?.length ? (
             <div className="chart-tip num">
-              <div className="caption">{payload[0].payload.revision}</div>
-              <div>Peak {mm(payload[0].payload.peak)}, {payload[0].payload.status}</div>
+              <div className="caption muted">{payload[0].payload.revision}</div>
+              <div>Peak {mm(payload[0].payload.peak)}, {STATUS_TEXT[payload[0].payload.status] ?? payload[0].payload.status}</div>
             </div>
           ) : null} />
           <Line dataKey="peak" type="linear" stroke={c['chart-other']} strokeWidth={2} isAnimationActive={false}
             dot={(props) => <TrendDot key={props.index} {...props} colors={c} />}
-            label={{ position: 'top', fill: c.text, fontSize: 12, formatter: (v) => (v === null ? '' : `${v.toFixed(1)}`) }} />
+            label={(props) => <TrendLabel key={props.index} {...props} data={data} color={c.fg} />} />
         </LineChart>
       </ResponsiveContainer>
     </div>

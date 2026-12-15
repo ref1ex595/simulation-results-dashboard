@@ -2,9 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
     <title>Simulation Review</title>
+    <script>
+      // Set the theme before the first paint, so a dark-mode user never sees a white flash.
+      // "system" (the default) follows the operating system; the choice is kept in localStorage.
+      (function () {
+        var choice = 'system'
+        try { choice = localStorage.getItem('theme') || 'system' } catch (e) {}
+        var dark = choice === 'dark' || (choice === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#0e0e11' : '#ffffff'
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

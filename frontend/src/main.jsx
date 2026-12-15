@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
+// Inter Variable with its optical-size axis, served from our own build (no request to a font CDN).
+import '@fontsource-variable/inter/opsz.css'
 import App from './App.jsx'
 import './styles.css'
 

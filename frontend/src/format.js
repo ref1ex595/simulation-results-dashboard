@@ -1,35 +1,53 @@
-// Number formatting in one place, so units are never forgotten on screen.
+// Number, unit and date formatting in one place. Everything goes through Intl, and a
+// non-breaking space joins a number to its unit so "19.9 mm" never splits across lines.
 
 export const NA = 'n/a'
+const NBSP = ' '
+const LOCALE = 'en-GB'   // the interface is English; dates read "15 Dec 2026, 14:20"
 
-export function mm(value, digits = 1) {
-  return value === null || value === undefined ? NA : `${value.toFixed(digits)} mm`
+const oneDecimal = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const signedOneDecimal = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' })
+const upToThree = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 3, useGrouping: false })
+const signedUpToThree = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 3, useGrouping: false, signDisplay: 'exceptZero' })
+const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' })
+
+const missing = (v) => v === null || v === undefined || Number.isNaN(v)
+
+/** 19.9 (no unit), for table columns whose header names the unit. */
+export function mmNumber(value) {
+  return missing(value) ? NA : oneDecimal.format(value)
+}
+
+export function mm(value) {
+  return missing(value) ? NA : `${oneDecimal.format(value)}${NBSP}mm`
 }
 
 export function hz(value) {
-  return value === null || value === undefined ? NA : `${trimNumber(value)} Hz`
+  return missing(value) ? NA : `${upToThree.format(value)}${NBSP}Hz`
 }
 
+/** Plain number with up to three decimals: 37.6, 15, 0.5. */
 export function trimNumber(value) {
-  if (value === null || value === undefined) return NA
-  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3)))
+  return missing(value) ? NA : upToThree.format(value)
 }
 
 export function signedMm(value) {
-  if (value === null || value === undefined) return NA
-  if (Math.abs(value) < 1e-9) return '0.0 mm'
-  return `${value > 0 ? '+' : '-'}${Math.abs(value).toFixed(1)} mm`
+  if (missing(value)) return NA
+  return `${signedOneDecimal.format(Math.abs(value) < 1e-9 ? 0 : value)}${NBSP}mm`
 }
 
 export function signedHz(value) {
-  if (value === null || value === undefined) return NA
-  if (Math.abs(value) < 1e-9) return '0 Hz'
-  return `${value > 0 ? '+' : '-'}${trimNumber(Math.abs(value))} Hz`
+  if (missing(value)) return NA
+  return `${signedUpToThree.format(Math.abs(value) < 1e-9 ? 0 : value)}${NBSP}Hz`
 }
 
 export function dateTime(iso) {
-  if (!iso) return NA
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  return iso ? dateTimeFormat.format(new Date(iso)) : NA
+}
+
+/** "0 to 50 Hz" with non-breaking spaces around the numbers. */
+export function rangeText(min, max) {
+  return `${trimNumber(min)}${NBSP}to${NBSP}${trimNumber(max)}${NBSP}Hz`
 }
 
 export const TREND_TEXT = {
@@ -39,10 +57,7 @@ export const TREND_TEXT = {
   'not comparable': 'No comparison',
 }
 
-export function criterionText(c) {
-  if (!c) return ''
-  return `Peak magnitude from ${trimNumber(c.range_min_hz)} to ${trimNumber(c.range_max_hz)} Hz (inclusive) at or below ${trimNumber(c.limit_mm)} mm`
-}
+export const STATUS_TEXT = { PASS: 'Pass', FAIL: 'Fail', INCONCLUSIVE: 'Inconclusive' }
 
 export const projectPath = (project, revision) =>
   `/projects/${encodeURIComponent(project)}${revision ? `?rev=${encodeURIComponent(revision)}` : ''}`

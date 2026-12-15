@@ -1,10 +1,12 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
-import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { Link, Navigate, Route, Routes, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
 import { api } from './api.js'
 import { useApi } from './useApi.js'
-import { projectPath, trimNumber } from './format.js'
-import { WaveIcon } from './components/icons.jsx'
-import { StatusDot } from './components/ui.jsx'
+import { useTheme } from './theme.js'
+import { projectPath, rangeText, trimNumber } from './format.js'
+import { CrossIcon, MonitorIcon, MoonIcon, SunIcon, TrayIcon, WaveIcon } from './components/icons.jsx'
+import { EmptyState, Menu, StatusDot, useSlidingIndicator } from './components/ui.jsx'
+import { preloadCharts } from './components/LazyCharts.jsx'
 import OverviewPage from './pages/OverviewPage.jsx'
 import ImportsPage from './pages/ImportsPage.jsx'
 import ProjectPage from './pages/ProjectPage.jsx'
@@ -14,55 +16,82 @@ import DemandDetailPage from './pages/DemandDetailPage.jsx'
 const AppContext = createContext(null)
 export const useApp = () => useContext(AppContext)
 
-/** A vertical list of links with one sliding highlight behind the current item. */
-function SideNav({ label, title, items, current, className = '' }) {
+function useMediaQuery(query) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const m = window.matchMedia(query)
+    const update = () => setMatches(m.matches)
+    m.addEventListener('change', update)
+    return () => m.removeEventListener('change', update)
+  }, [query])
+  return matches
+}
+
+/** Safari has no requestIdleCallback. */
+const whenIdle = (cb) => ('requestIdleCallback' in window ? window.requestIdleCallback(cb, { timeout: 2000 }) : setTimeout(cb, 200))
+
+/**
+ * A list of links with one sliding bubble behind the current item. The bubble lives inside
+ * the same container as the links, so it scrolls with them. On a phone the list runs
+ * sideways and the bubble stretches to each item's width instead.
+ */
+function SideNav({ label, title, items, current, className = '', horizontal = false }) {
   const ref = useRef(null)
-  const [place, setPlace] = useState(null)
-  const placed = useRef(false)
-  useLayoutEffect(() => {
-    const el = ref.current?.querySelector('[aria-current="page"]')
-    setPlace(el ? { y: el.offsetTop, animate: placed.current } : null)
-    if (el) placed.current = true
-  }, [current, items.length])
+  const place = useSlidingIndicator(ref, '[aria-current="page"]', `${current}|${items.length}`, { horizontalScale: horizontal })
   return (
     <nav className={`nav ${className}`} aria-label={label} ref={ref}>
       {title && <div className="nav-title">{title}</div>}
-      {place && <span className={`nav-indicator${place.animate ? '' : ' no-anim'}`} style={{ transform: `translateY(${place.y}px)` }} aria-hidden="true" />}
+      {place && (
+        <span className={`nav-indicator${horizontal ? ' horizontal' : ''}${place.animate ? '' : ' no-anim'}`}
+          style={{ transform: place.transform }} aria-hidden="true" />
+      )}
       {items.map((item) => (
         <Link key={item.key} to={item.to} className="nav-item" aria-current={current === item.key ? 'page' : undefined}>
-          {item.icon}{item.label}{item.count ? <span className="nav-count" aria-label={`${item.count} open`}>{item.count}</span> : null}
+          {item.icon}{item.label}
+          {item.count ? <span className="nav-count" aria-label={`${item.count} open`}>{item.count}</span> : null}
         </Link>
       ))}
     </nav>
   )
 }
 
-function Sidebar({ projects }) {
+const THEME_OPTIONS = [
+  { value: 'system', label: <><MonitorIcon /><span className="theme-word">System</span></> },
+  { value: 'light', label: <><SunIcon /><span className="theme-word">Light</span></> },
+  { value: 'dark', label: <><MoonIcon /><span className="theme-word">Dark</span></> },
+]
+
+function Sidebar({ projects, themeChoice, setThemeChoice }) {
   const { pathname } = useLocation()
+  const narrow = useMediaQuery('(max-width: 900px)')
   const list = projects ?? []
   const openDemands = list.reduce((n, p) => n + p.open_demands, 0)
   const section = pathname.startsWith('/demands') ? 'demands' : pathname.startsWith('/imports') ? 'imports'
     : pathname === '/' ? 'overview' : null
   const projectMatch = pathname.match(/^\/projects\/([^/]+)/)
   const currentProject = projectMatch ? decodeURIComponent(projectMatch[1]) : null
+  const theme = THEME_OPTIONS.find((o) => o.value === themeChoice) ?? THEME_OPTIONS[0]
   return (
     <aside className="sidebar">
-      <Link to="/" className="brand">
-        <span className="brand-mark"><WaveIcon /></span>
-        <span><span className="brand-name">Simulation Review</span><br /><span className="brand-sub">Frequency response</span></span>
+      <Link to="/" className="brand" aria-label="Simulation Review, overview">
+        <WaveIcon size={24} />
+        <span className="brand-text"><span className="brand-name">Simulation Review</span><span className="brand-sub">Frequency response</span></span>
       </Link>
-      <SideNav label="Main" className="main-nav" current={section} items={[
+      <SideNav label="Main" className="main-nav" current={section} horizontal={narrow} items={[
         { key: 'overview', to: '/', label: 'Overview' },
         { key: 'demands', to: '/demands', label: 'Demands', count: openDemands },
         { key: 'imports', to: '/imports', label: 'Imports' },
       ]} />
-      {list.length > 0 && (
+      {list.length > 0 && !narrow && (
         <SideNav label="Projects" title="Projects" className="nav-projects" current={currentProject}
-          items={list.map((p) => ({
-            key: p.name, to: projectPath(p.name), label: p.name,
-            icon: <StatusDot status={p.latest?.status} />,
-          }))} />
+          items={list.map((p) => ({ key: p.name, to: projectPath(p.name), label: p.name, icon: <StatusDot status={p.latest?.status} /> }))} />
       )}
+      <div className="sidebar-foot">
+        <span className="caption muted">Theme</span>
+        <Menu label="Colour theme" value={themeChoice} onChange={setThemeChoice} options={THEME_OPTIONS}
+          className="btn ghost compact" align={narrow ? 'right' : 'left'}
+          buttonLabel={<span className="row tight">{theme.label}</span>} />
+      </div>
     </aside>
   )
 }
@@ -70,25 +99,25 @@ function Sidebar({ projects }) {
 function CriterionBar({ criterion }) {
   if (!criterion) return <div className="criterion-bar" />
   return (
-    <div className="criterion-bar" role="note">
-      <span className="tag">Review criterion</span>
+    <div className="criterion-bar" role="note" aria-label="Review criterion">
+      <span className="label">Review criterion</span>
       <span>
-        Peak displacement at or below <strong>{trimNumber(criterion.limit_mm)} mm</strong> for{' '}
-        <strong>{trimNumber(criterion.range_min_hz)} to {trimNumber(criterion.range_max_hz)} Hz</strong> (inclusive).
-        Responses above {trimNumber(criterion.range_max_hz)} Hz are shown for context only.
+        Peak displacement at or below <strong>{trimNumber(criterion.limit_mm)}&nbsp;mm</strong> from{' '}
+        <strong>{rangeText(criterion.range_min_hz, criterion.range_max_hz)}</strong> (inclusive).
+        Above {trimNumber(criterion.range_max_hz)}&nbsp;Hz is shown for context only.
       </span>
-      <span className="note">Data-review criterion, not a safety or release assessment</span>
+      <span className="note">A data-review check, not a safety or release assessment</span>
     </div>
   )
 }
 
-/** Old /compare links (bookmarks, demand pages) now open the comparison on the project page. */
 /** A new project starts with a fresh page, so nothing from the previous project stays on screen. */
 function ProjectRoute() {
   const { project } = useParams()
   return <ProjectPage key={project} />
 }
 
+/** Old /compare links (bookmarks, demand pages) now open the comparison on the project page. */
 function CompareRedirect() {
   const { project } = useParams()
   const [params] = useSearchParams()
@@ -98,25 +127,74 @@ function CompareRedirect() {
   return <Navigate replace to={`/projects/${encodeURIComponent(project)}?${next}`} />
 }
 
+/**
+ * New page: start at the top. Back/Forward: return to where the user was on that page,
+ * retried while the page's data loads and the content grows back to that height.
+ */
+function useScrollRestoration() {
+  const location = useLocation()
+  const navType = useNavigationType()
+  const positions = useRef(new Map())
+  const lastPath = useRef(location.pathname)
+  useEffect(() => {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
+    let frame = 0
+    const save = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => positions.current.set(window.history.state?.key, window.scrollY))
+    }
+    window.addEventListener('scroll', save, { passive: true })
+    return () => window.removeEventListener('scroll', save)
+  }, [])
+  useEffect(() => {
+    const target = positions.current.get(location.key)
+    if (navType === 'POP' && target !== undefined) {
+      const timers = [0, 120, 300, 600].map((ms) => setTimeout(() => window.scrollTo(0, target), ms))
+      return () => timers.forEach(clearTimeout)
+    }
+    if (location.pathname !== lastPath.current) window.scrollTo(0, 0)
+    lastPath.current = location.pathname
+  }, [location, navType])
+}
+
+function NotFound() {
+  return (
+    <div className="page">
+      <div className="card">
+        <EmptyState icon={<TrayIcon />} title="Page not found" action={<Link className="btn primary" to="/">Back to the overview</Link>}>
+          The address may be from an older version of the dashboard.
+        </EmptyState>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   const criterion = useApi(() => api.criterion(), [])
   const projects = useApi(() => api.projects(), [])
+  const [themeChoice, theme, setThemeChoice] = useTheme()
   const [toasts, setToasts] = useState([])
+  useScrollRestoration()
 
+  // Once the first screen is up, fetch the chart code while the browser is idle.
+  useEffect(() => { whenIdle(() => preloadCharts()) }, [])
+
+  const dismiss = useCallback((id) => setToasts((t) => t.filter((x) => x.id !== id)), [])
   const toast = useCallback((message, kind = 'info') => {
-    const id = Math.random()
-    setToasts((t) => [...t.slice(-2), { id, message, kind }])
-    // Errors stay until clicked; other messages leave after 4 s.
-    if (kind !== 'error') setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000)
-  }, [])
+    const id = crypto.randomUUID?.() ?? String(Math.random())
+    setToasts((t) => [...t.slice(-2), { id, message, kind }])   // at most three on screen
+    // Errors stay until dismissed; other messages leave after 4 s.
+    if (kind !== 'error') setTimeout(() => dismiss(id), 4000)
+  }, [dismiss])
 
   return (
-    <AppContext.Provider value={{ criterion: criterion.data, projects, toast }}>
+    <AppContext.Provider value={{ criterion: criterion.data, projects, toast, theme }}>
+      <a className="skip-link" href="#main">Skip to content</a>
       <div className="shell">
-        <Sidebar projects={projects.data} />
+        <Sidebar projects={projects.data} themeChoice={themeChoice} setThemeChoice={setThemeChoice} />
         <div className="main">
           <CriterionBar criterion={criterion.data} />
-          <main>
+          <main id="main" tabIndex={-1}>
             <Routes>
               <Route path="/" element={<OverviewPage />} />
               <Route path="/imports" element={<ImportsPage />} />
@@ -124,16 +202,17 @@ export default function App() {
               <Route path="/projects/:project/compare" element={<CompareRedirect />} />
               <Route path="/demands" element={<DemandsPage />} />
               <Route path="/demands/:id" element={<DemandDetailPage />} />
-              <Route path="*" element={<div className="page"><div className="card empty"><h3>Page not found</h3><Link to="/">Back to the overview</Link></div></div>} />
+              <Route path="*" element={<NotFound />} />
             </Routes>
           </main>
         </div>
       </div>
       <div className="toast-area" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'error' ? 'alert' : 'status'}
-            onClick={() => setToasts((all) => all.filter((x) => x.id !== t.id))}>
-            {t.message}
+          <div key={t.id} className="toast" role={t.kind === 'error' ? 'alert' : 'status'}>
+            <StatusDot status={t.kind === 'error' ? 'FAIL' : t.kind === 'success' ? 'PASS' : ''} />
+            <span className="toast-text">{t.message}</span>
+            <button type="button" className="btn ghost icon compact" aria-label="Dismiss message" onClick={() => dismiss(t.id)}><CrossIcon size={12} /></button>
           </div>
         ))}
       </div>

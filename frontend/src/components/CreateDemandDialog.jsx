@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useApp } from '../App.jsx'
-import { hz, mm, trimNumber } from '../format.js'
-import { Dialog, Menu, StatusBadge } from './ui.jsx'
+import { hz, mm, mmNumber, rangeText, trimNumber } from '../format.js'
+import { BusyButton, Dialog, Menu, StatusBadge } from './ui.jsx'
 
 /**
  * Raise a demand. With `result` it comes from that finding (origin is recorded);
  * without, it is a manual demand and the engineer picks the project.
+ * Submit is never greyed out: pressing it explains what is missing, under the field.
  */
 export default function CreateDemandDialog({ result, projects = [], onClose, onCreated }) {
   const { toast, projects: projectList } = useApp()
@@ -17,59 +18,74 @@ export default function CreateDemandDialog({ result, projects = [], onClose, onC
     result && result.peak_frequency_hz === null
       ? `Investigate inconclusive ${result.project} result in ${result.revision} (no samples to assess from ${trimNumber(result.range_min_hz)} to ${trimNumber(result.range_max_hz)} Hz)`
       : result
-      ? `Reduce ${result.project} peak displacement near ${trimNumber(result.peak_frequency_hz)} Hz (${mm(result.peak_magnitude_mm)} in ${result.revision}, limit ${trimNumber(result.limit_mm)} mm)`
+      // Stored text: plain spaces, not the non-breaking ones used on screen.
+      ? `Reduce ${result.project} peak displacement near ${trimNumber(result.peak_frequency_hz)} Hz (${mmNumber(result.peak_magnitude_mm)} mm in ${result.revision}, limit ${trimNumber(result.limit_mm)} mm)`
       : '',
   )
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const ok = description.trim().length >= 3 && project
+  const field = useRef(null)
 
-  const submit = async (e) => {
-    e.preventDefault()
-    if (!ok) return setError('Write at least a few words describing what to investigate or change.')
+  const submit = async (close) => {
+    if (saving) return
+    const text = description.trim()
+    if (text.length < 3) {
+      setError('Describe what should be investigated or changed, in a few words.')
+      field.current?.focus()
+      return
+    }
     setSaving(true)
     try {
-      const created = await api.createDemand({ project, description: description.trim(), revision: result?.revision })
-      toast(`Demand ${created.id} created for ${created.project}`)
+      const created = await api.createDemand({ project, description: text, revision: result?.revision })
+      toast(`Demand ${created.id} created for ${created.project}`, 'success')
       onCreated?.(created)
       projectList.reload()   // open-demand counts in the sidebar and overview
-      onClose()
+      close()
       navigate(`/demands/${created.id}`)
     } catch (err) {
-      setError(err.message)
+      setError(err.status === 409
+        ? `${err.message} Open that demand instead, or resolve it first.`
+        : `${err.message} Check that the server is running, then try again.`)
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <Dialog title={result ? 'Create demand from finding' : 'New manual demand'} onClose={onClose}>
-      <form className="stack" onSubmit={submit} noValidate>
-        {result ? (
-          <div className="notice stack">
-            <div className="row"><span className="caption">Origin</span><span>{result.project}, {result.revision}</span><StatusBadge status={result.status} /></div>
-            <div className="num">
-              Peak {mm(result.peak_magnitude_mm)} at {hz(result.peak_frequency_hz)}; limit {trimNumber(result.limit_mm)} mm
-              from {trimNumber(result.range_min_hz)} to {trimNumber(result.range_max_hz)} Hz
+    <Dialog title={result ? 'Create demand from this finding' : 'New manual demand'} onClose={onClose} width={560}>
+      {(close) => (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(close) }} noValidate>
+          {result ? (
+            <div className="notice stack tight">
+              <div className="row tight"><span className="caption muted">Origin</span><span>{result.project}, {result.revision}</span><StatusBadge status={result.status} /></div>
+              <div className="num">
+                Peak {mm(result.peak_magnitude_mm)} at {hz(result.peak_frequency_hz)}; limit {trimNumber(result.limit_mm)}&nbsp;mm
+                from {rangeText(result.range_min_hz, result.range_max_hz)}
+              </div>
+              <div className="muted">Later revisions of {result.project} show up in this demand&apos;s history automatically.</div>
             </div>
-            <div className="muted">Later revisions of {result.project} will show up in this demand's history automatically.</div>
+          ) : (
+            <div className="field">
+              <span className="field-label" id="project-label">Project</span>
+              <div><Menu label="Project" value={project} onChange={setProject} options={projects.map((p) => ({ value: p, label: p }))} /></div>
+            </div>
+          )}
+          <div className="field">
+            <label className="field-label" htmlFor="demand-description">What should be investigated or changed</label>
+            <textarea
+              id="demand-description" ref={field} data-autofocus value={description} spellCheck
+              aria-invalid={error ? 'true' : undefined} aria-describedby="demand-error"
+              onChange={(e) => { setDescription(e.target.value); setError('') }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(close) } }}
+            />
+            <div id="demand-error" className={`field-error${error ? ' on' : ''}`} aria-live="polite">{error}</div>
           </div>
-        ) : (
-          <div className="stack">
-            <span className="small" style={{ fontWeight: 500 }}>Project / component</span>
-            <Menu label="Project" value={project} onChange={setProject} options={projects.map((p) => ({ value: p, label: p }))} />
+          <div className="form-actions">
+            <button type="button" className="btn outline" onClick={close}>Cancel</button>
+            <BusyButton type="submit" busy={saving} busyLabel="Creating…">Create demand</BusyButton>
           </div>
-        )}
-        <label className="field">
-          Description: what should be investigated or changed
-          <textarea value={description} onChange={(e) => { setDescription(e.target.value); setError('') }} autoFocus />
-        </label>
-        <div className="field-error" aria-live="polite">{error}</div>
-        <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={!ok || saving}>{saving ? 'Creating…' : 'Create demand'}</button>
-        </div>
-      </form>
+        </form>
+      )}
     </Dialog>
   )
 }
