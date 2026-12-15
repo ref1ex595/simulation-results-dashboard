@@ -10,13 +10,13 @@ A web dashboard for reviewing frequency-response simulation results. It imports 
 
 | Workflow step | Where |
 |---|---|
-| Select a project, see its revisions | **Results** grid (project x revision, status and peak in every cell), then a project page |
-| View a revision's frequency response and key values | Project page: chart with the 0-50 Hz range shaded, the 15 mm limit line and the peak marked; summary with peak, frequency, margin, samples over the limit |
-| Compare revisions | **Compare revisions**: two curves overlaid (base dashed, target solid), peak change, frequency shift, margin change, status change |
-| Trace a component across revisions | Project page **Revision history**: peak-per-revision chart plus a table with improved / degraded / unchanged against the previous revision |
+| Select a project, see its revisions | **Overview**: summary tiles and an assessment matrix (component x revision, status and peak in every cell); or a project in the sidebar |
+| View a revision's frequency response and key values | Project page: revision tabs, chart with the 0-50 Hz range shaded, the 15 mm limit line and the peaks marked; **Assessment** card with the reason, peak, margin, samples assessed, peak resolution and source file |
+| Compare revisions | Project page **Revision comparison**: pick a base revision; selected (blue) and base (orange) curves overlaid, a metrics table, and a difference chart (estimated points drawn hollow) |
+| Trace a component across revisions | Project page **Across revisions**: result, peak, change against the previous revision, trend and linked demands for every revision |
 | Understand pass/fail | The criterion is shown on every page; each result states its reason in words, e.g. "Peak 19.9 mm at 37.6 Hz is above the 15 mm limit by 4.9 mm" |
 | Create and track a demand | **Create demand** on a failed result; **Demands** table with filters (status, project, latest result), status changes, description edits, history per revision and links back to the origin and to comparisons |
-| Import new or changed files | **Import CSV files** button on the Results page (or the command line, below) with a per-file report |
+| Import new or changed files | **Imports** page: **Import CSV files** button (or the command line, below) with a per-file report, and every file on record with its status |
 
 ## Requirements
 
@@ -98,7 +98,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-71 tests cover CSV validation (headers, units, bad numbers with line numbers, duplicates, ordering, encodings), the assessment rule at its boundaries (exactly 15.0 mm passes, a sample at exactly 50 Hz counts, 50.1 Hz does not, data that stops before 50 Hz is inconclusive), import behaviour (repeat imports add nothing, changed files update the same row, new folders are found, bad files are reported while others still import, removed files are kept for traceability), the API, and demand rules (origin is preserved, later revisions appear in the history, a passing result never resolves a demand, only one active demand per finding, also when reopening). One test checks the supplied files against hand-checked expected results and is skipped if `Inputs/` is not present.
+78 tests cover CSV validation (headers, units, bad numbers with line numbers, duplicates, ordering, encodings), the assessment rule at its boundaries (exactly 15.0 mm passes, a sample at exactly 50 Hz counts, 50.1 Hz does not, data that stops before 50 Hz is inconclusive), import behaviour (repeat imports add nothing, changed files update the same row, new folders are found, bad files are reported while others still import, removed files are kept for traceability), the difference curve (no extrapolation, estimated points flagged, largest change only at common samples), the API (including that the part-picture endpoint refuses paths outside the input folder), and demand rules (origin is preserved, later revisions appear in the history, a passing result never resolves a demand, only one active demand per finding, also when reopening). One test checks the supplied files against hand-checked expected results and is skipped if `Inputs/` is not present.
 
 ## API
 
@@ -111,7 +111,8 @@ cd backend
 | GET | `/api/revisions` | Revisions in natural order and the projects in each |
 | GET | `/api/projects/{project}/revisions/{revision}` | One result: summary, reason, samples, source file |
 | GET | `/api/projects/{project}/trace` | All revisions of a project with the change from the previous one |
-| GET | `/api/projects/{project}/compare?base=&target=` | Both curves and the metric changes between two revisions |
+| GET | `/api/projects/{project}/compare?base=&target=` | Both curves, the metric changes, and the difference curve between two revisions |
+| GET | `/api/projects/{project}/image` | The part's picture (`<input folder>/<Project>.png`) if one exists, else 404; only files directly in the input folder are served |
 | GET | `/api/demands?status=&project=&latest_status=&origin_revision=` | Filterable list of demands |
 | POST | `/api/demands` | Create a demand: `{project, description, revision?}`; with `revision` it is raised from that finding |
 | GET | `/api/demands/{id}` | One demand with origin, per-revision history, latest result and change log |
@@ -130,6 +131,7 @@ backend/
     models.py       database tables
     ingest.py       folder discovery and change-detecting import (CLI entry point)
     services.py     queries and demand rules used by the API
+    difference.py   difference curve between two revisions (pure functions)
     schemas.py      request/response shapes
     main.py         FastAPI routes
     seed_demo.py    example demands
@@ -138,8 +140,8 @@ frontend/
   src/
     api.js          every backend call
     format.js       number and unit formatting
-    components/     charts, badges, menus, dialogs
-    pages/          Results, Project, Compare, Demands, Demand detail
+    components/     charts, badges, icons, menus, dialogs
+    pages/          Overview, Imports, Project, Demands, Demand detail
 ```
 
 ## Configuration
@@ -150,7 +152,3 @@ frontend/
 | `SIM_DATABASE_URL` | `sqlite:///backend/data/dashboard.db` | Any SQLAlchemy URL |
 
 The review limit and range are in `backend/app/config.py`. Each stored result also records the limit and range it was judged against.
-
-## Credits
-
-Colour palette: Sanzo Wada, "A Dictionary of Color Combinations" (Seigensha), combination 345; data by Dain Blodorn Kim and Matt DesLauriers (MIT).
