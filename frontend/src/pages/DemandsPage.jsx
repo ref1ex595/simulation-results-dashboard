@@ -127,10 +127,10 @@ export default function DemandsPage() {
                       <td><HistoryChips demand={d} /></td>
                       <td>{d.latest ? <span className="row tight nowrap">{d.latest.revision}<StatusBadge status={d.latest.status} /></span> : <span className="muted">n/a</span>}</td>
                       <td className="small">
-                        <div className="stack tight">
+                        <div className="cell-links">
                           <Link to={`/demands/${d.id}`}>Details</Link>
                           {d.origin && d.latest && d.latest.revision !== d.origin.revision && (
-                            <Link className="nowrap" to={comparePath(d.project, d.origin.revision, d.latest.revision)}>Compare {d.origin.revision} with {d.latest.revision}</Link>
+                            <Link to={comparePath(d.project, d.origin.revision, d.latest.revision)}>Compare {d.origin.revision} with {d.latest.revision}</Link>
                           )}
                         </div>
                       </td>

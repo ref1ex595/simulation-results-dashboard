@@ -134,7 +134,7 @@ strong { font-weight: 600; }
   background: hsl(var(--card)); border-right: 1px solid hsl(var(--border));
   padding: var(--s6) var(--s4); display: flex; flex-direction: column; gap: var(--s8);
 }
-.brand { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3); color: hsl(var(--fg)); }
+.brand { display: flex; align-items: center; gap: var(--s3); min-height: 44px; min-width: 44px; padding: 0 var(--s3); color: hsl(var(--fg)); }
 @media (hover: hover) and (pointer: fine) { .brand:hover { text-decoration: none; } }
 .brand svg { color: hsl(var(--accent)); flex: none; }
 .brand-name { display: block; font-weight: 600; font-size: 15px; line-height: 1.3; }
@@ -194,6 +194,9 @@ strong { font-weight: 600; }
 .row.between { justify-content: space-between; }
 .row.tight { gap: var(--s2); }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+/* In a table cell the cell must grow to fit its content, so the stack may not shrink below it
+   (with minmax(0,…) a no-wrap link spilled out and the Demands table scrolled sideways on desktop). */
+td .stack, th .stack { grid-template-columns: auto; }
 .stack.tight { gap: var(--s2); }
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s8); align-items: start; }
 .grid-cmp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s8); align-items: start; }
@@ -241,6 +244,18 @@ strong { font-weight: 600; }
 .btn.icon { width: 40px; padding: 0; }
 .btn:disabled { cursor: not-allowed; opacity: .6; }
 .btn[aria-busy="true"] { cursor: progress; }
+
+/* Hit areas: the guide wants 44 px targets but 40 / 36 / 32 px controls. The control keeps
+   its look; an invisible layer centred on it makes the clickable and tappable area at least
+   44 x 44. Standalone links (breadcrumbs, table and card links) get the same, so a thumb
+   doesn't have to hit a 17 px line of text. Links inside running text are left alone. */
+.btn, .seg-item, .crumbs a, td a, th a, dd a, .summary-item a, p.small > a { position: relative; }
+.btn::after, .seg-item::after, .crumbs a::after, td a:not(.cell-links a)::after, th a::after, dd a::after,
+.summary-item a::after, p.small > a::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
+}
+.seg-item::after { width: 100%; }   /* side by side with 2 px gaps: grow up and down only, never over a neighbour */
 @media (hover: hover) and (pointer: fine) {
   .btn:not(.primary):not(:disabled):hover { background: hsl(var(--hover)); }
   .btn.primary:not(:disabled):hover { background: hsl(var(--accent-hover)); }
@@ -320,7 +335,7 @@ td, th[scope="row"] { transition: background-color var(--dur-1); }
   tbody tr.clickable:hover > *, tbody tr.hoverable:hover > * { background: hsl(var(--hover)); }
 }
 tr.selected > td, tr.selected > th[scope="row"] { background: hsl(var(--accent) / .08); }
-.cell-link { display: inline-flex; gap: var(--s2); align-items: center; color: hsl(var(--fg)); font-weight: 400; white-space: nowrap; padding: var(--s2); margin: calc(-1 * var(--s2)); border-radius: var(--r-md); }
+.cell-link { display: inline-flex; min-height: 44px; gap: var(--s2); align-items: center; color: hsl(var(--fg)); font-weight: 400; white-space: nowrap; padding: var(--s2); margin: calc(-1 * var(--s2)); border-radius: var(--r-md); }
 @media (hover: hover) and (pointer: fine) { .cell-link:hover { text-decoration: none; background: hsl(var(--bg)); } }
 .part-cell { display: inline-flex; gap: var(--s3); align-items: center; color: hsl(var(--fg)); font-weight: 500; white-space: nowrap; }
 
@@ -341,6 +356,10 @@ dl.pairs dt { color: hsl(var(--muted)); font-size: 13px; font-weight: 500; }
 .notice.warn { background: hsl(var(--warn-tint)); color: hsl(var(--warn-text)); }
 
 .chips { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
+td .chips { row-gap: var(--s3); }   /* 32 px chips 12 px apart: each 44 px hit area ends where the next begins */
+/* Two links stacked in one cell: real 44 px rows (an invisible area would cover the neighbour). */
+.cell-links { display: grid; }
+.cell-links a { display: block; padding: 12px 0; line-height: 20px; }
 .history-chip { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; white-space: nowrap; min-height: 32px; }
 
 /* ---------- charts ---------- */
@@ -476,6 +495,12 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.5; }
   .sidebar { gap: var(--s1); padding-left: max(var(--s2), env(safe-area-inset-left)); padding-right: var(--s2); }
   .nav.main-nav .nav-item { padding: 0 10px; gap: var(--s2); }
   .seg.tabs .seg-item { padding: 0 var(--s3); }
+}
+/* Narrowest phones (320 px): the three links and the theme button only just fit, so the logo
+   steps aside (Overview already goes home) and the nav text is one size smaller. */
+@media (max-width: 360px) {
+  .sidebar .brand { display: none; }
+  .nav.main-nav .nav-item { padding: 0 var(--s2); font-size: 13px; }
 }
 
 /* Reduced motion: drop movement (slides, scaling), keep short fades so changes stay noticeable. */
