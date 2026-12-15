@@ -17,7 +17,7 @@
   --ring: #6450a1;
 
   --pass-bg: #b4dfdc;
-  --pass-dot: #2f8f88;
+  --pass-dot: #37120c;   /* Venice Green is too faint on the light tint (1.4:1); text colour is 11.6:1 */
   --fail-bg: #793327;
   --fail-text: #ffffff;
   --inc-border: #866660;
@@ -68,8 +68,8 @@
     --chart-range: rgba(98, 198, 191, 0.08);
     --chart-grid: #52160d;
 
-    --shadow-float: 0 4px 12px rgba(0, 0, 0, 0.35);
-    --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.5);
+    --shadow-float: 0 4px 12px rgba(17, 17, 17, 0.35);
+    --shadow-dialog: 0 16px 48px rgba(17, 17, 17, 0.5);
   }
 }
 
