@@ -1,0 +1,40 @@
+# Local-only notes (not part of the submission)
+CLAUDE.md
+task-log*.md
+RUNBOOK.md
+task.md
+# Supplied inputs: kept out until it is decided what may be published
+Inputs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Database files are rebuilt by the import
+*.db
+*.sqlite3
+
+# Build output
+build/
+dist/
+node_modules/
+
+# Secrets and local config
+.env
+.env.*
+*.pem
+*.key
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Recordings and local test output
+recordings/
