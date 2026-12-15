@@ -33,7 +33,7 @@ export function HistoryChips({ demand }) {
 }
 
 export default function DemandsPage() {
-  const { toast } = useApp()
+  const { toast, projects: projectsApi } = useApp()
   const [params, setParams] = useSearchParams()
   const [dialog, setDialog] = useState(false)
   const filters = {
@@ -42,8 +42,7 @@ export default function DemandsPage() {
     latest_status: params.get('latest_status') || '',
   }
   const demands = useApi(() => api.demands(filters), [filters.status, filters.project, filters.latest_status])
-  const projects = useApi(() => api.projects(), [])
-  const projectNames = (projects.data ?? []).map((p) => p.name)
+  const projectNames = (projectsApi.data ?? []).map((p) => p.name)
 
   const setFilter = (key) => (value) => {
     const next = new URLSearchParams(params)
@@ -57,6 +56,7 @@ export default function DemandsPage() {
       await api.updateDemand(demand.id, { status })
       toast(`Demand ${demand.id} set to ${status}`)
       demands.reload()
+      projectsApi.reload()   // open-demand counts
     } catch (err) {
       toast(`Could not update demand ${demand.id}: ${err.message}`, 'error')
     }
@@ -68,13 +68,13 @@ export default function DemandsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Engineering demands</h1>
+        <h1>Demands</h1>
         <p>Follow-up items linked to the result that triggered them. Each keeps its origin and shows the component in every later revision. Only an engineer can resolve a demand; a passing result does not close it.</p>
       </div>
 
       <section className="card" aria-labelledby="demands-table-title">
         <div className="card-head">
-          <h3 id="demands-table-title">Demands</h3>
+          <h3 id="demands-table-title">Engineering follow-up items</h3>
           <button type="button" className="btn primary" onClick={() => setDialog(true)} disabled={!projectNames.length}>New manual demand</button>
         </div>
         <div className="row">

@@ -46,5 +46,10 @@ export function criterionText(c) {
 export const projectPath = (project, revision) =>
   `/projects/${encodeURIComponent(project)}${revision ? `?rev=${encodeURIComponent(revision)}` : ''}`
 
+/** The comparison lives on the project page: target revision selected, base chosen. */
 export const comparePath = (project, base, target) =>
-  `/projects/${encodeURIComponent(project)}/compare?base=${encodeURIComponent(base)}&target=${encodeURIComponent(target)}`
+  `/projects/${encodeURIComponent(project)}?rev=${encodeURIComponent(target)}&base=${encodeURIComponent(base)}`
+
+export function shortHash(sha) {
+  return sha ? sha.slice(0, 12) : NA
+}

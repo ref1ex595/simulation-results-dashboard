@@ -10,7 +10,7 @@ import { Dialog, Menu, StatusBadge } from './ui.jsx'
  * without, it is a manual demand and the engineer picks the project.
  */
 export default function CreateDemandDialog({ result, projects = [], onClose, onCreated }) {
-  const { toast } = useApp()
+  const { toast, projects: projectList } = useApp()
   const navigate = useNavigate()
   const [project, setProject] = useState(result?.project ?? projects[0] ?? '')
   const [description, setDescription] = useState(
@@ -30,6 +30,7 @@ export default function CreateDemandDialog({ result, projects = [], onClose, onC
       const created = await api.createDemand({ project, description: description.trim(), revision: result?.revision })
       toast(`Demand ${created.id} created for ${created.project}`)
       onCreated?.(created)
+      projectList.reload()   // open-demand counts in the sidebar and overview
       onClose()
       navigate(`/demands/${created.id}`)
     } catch (err) {

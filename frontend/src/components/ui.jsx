@@ -1,14 +1,18 @@
 // Small shared building blocks: status badge, trend text, segmented control, menu, dialog, skeleton.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { signedMm, TREND_TEXT } from '../format.js'
+import { ArrowIcon, CheckIcon, ChevronIcon, CrossIcon, QuestionIcon } from './icons.jsx'
 
-export function StatusBadge({ status }) {
-  const kind = (status || '').toLowerCase()
-  const label = status === 'INCONCLUSIVE' ? 'Inconclusive' : status === 'PASS' ? 'Pass' : status === 'FAIL' ? 'Fail' : status
+const STATUS_LABEL = { PASS: 'Pass', FAIL: 'Fail', INCONCLUSIVE: 'Inconclusive' }
+const STATUS_ICON = { PASS: CheckIcon, FAIL: CrossIcon, INCONCLUSIVE: QuestionIcon }
+
+/** Status is an icon plus a word, never colour alone. */
+export function StatusBadge({ status, large = false }) {
+  const Icon = STATUS_ICON[status]
   return (
-    <span className={`badge ${kind}`} title={status}>
-      <span className="dot" aria-hidden="true" />
-      {label}
+    <span className={`badge ${(status || '').toLowerCase()}${large ? ' lg' : ''}`}>
+      {Icon && <Icon size={large ? 14 : 11} />}
+      {STATUS_LABEL[status] ?? status}
     </span>
   )
 }
@@ -17,18 +21,30 @@ export function DemandStatusBadge({ status }) {
   return <span className="badge neutral">{status}</span>
 }
 
-const TREND_ARROW = { improved: '↓', degraded: '↑', unchanged: '=', 'not comparable': '' }
-
 /** "Improved, -1.9 mm". Lower displacement is better, so an improvement points down. */
 export function TrendText({ trend, delta }) {
   if (!trend || trend === 'not comparable') return <span className="muted">{TREND_TEXT['not comparable']}</span>
   return (
-    <span className="trend num">
-      <span aria-hidden="true">{TREND_ARROW[trend]} </span>
+    <span className={`trend num ${trend}`}>
+      {trend !== 'unchanged' && <><ArrowIcon dir={trend === 'improved' ? 'down' : 'up'} /> </>}
       {TREND_TEXT[trend]}
       {delta !== undefined && delta !== null ? `, ${signedMm(delta)}` : ''}
     </span>
   )
+}
+
+/** Part picture from the input folder, or the first letter when there is none. */
+export function PartThumb({ name, src, large = false }) {
+  const [broken, setBroken] = useState(false)
+  return (
+    <span className={`thumb${large ? ' lg' : ''}`} aria-hidden="true">
+      {src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span className="initial">{name?.[0]}</span>}
+    </span>
+  )
+}
+
+export function StatusDot({ status }) {
+  return <span className={`status-dot ${(status || '').toLowerCase()}`} aria-hidden="true" />
 }
 
 /**
@@ -57,7 +73,7 @@ export function useSlidingIndicator(containerRef, selector, key) {
   return style
 }
 
-export function Segmented({ options, value, onChange, label, bare = false }) {
+export function Segmented({ options, value, onChange, label, className = '' }) {
   const ref = useRef(null)
   const indicator = useSlidingIndicator(ref, '[aria-selected="true"]', value)
   const onKeyDown = (e) => {
@@ -70,7 +86,7 @@ export function Segmented({ options, value, onChange, label, bare = false }) {
     }
   }
   return (
-    <div className={`seg${bare ? ' bare' : ''}`} role="tablist" aria-label={label} ref={ref} onKeyDown={onKeyDown}>
+    <div className={`seg ${className}`} role="tablist" aria-label={label} ref={ref} onKeyDown={onKeyDown}>
       {indicator && (
         <span className={`seg-indicator${indicator.animate ? '' : ' no-anim'}`} style={{ transform: indicator.transform }} aria-hidden="true" />
       )}
@@ -156,7 +172,7 @@ export function Menu({ label, value, options, onChange, buttonLabel, align = 'le
         onClick={() => { setActive(Math.max(0, options.findIndex((o) => o.value === value))); setOpen((o) => !o) }}
       >
         {buttonLabel ?? current?.label ?? label}
-        <span aria-hidden="true" className="muted">{'▾'}</span>
+        <span className="muted" style={{ display: 'inline-flex' }}><ChevronIcon /></span>
       </button>
       {open && place && (
         <ul className="menu-list" role="listbox" aria-label={label} style={{ position: 'fixed', ...place }}>
@@ -186,7 +202,7 @@ export function Dialog({ title, onClose, children }) {
       <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
         <div className="row between">
           <h3>{title}</h3>
-          <button type="button" className="btn ghost" aria-label="Close" onClick={onClose}>{'✕'}</button>
+          <button type="button" className="btn ghost" aria-label="Close" onClick={onClose}><CrossIcon size={14} /></button>
         </div>
         {children}
       </div>

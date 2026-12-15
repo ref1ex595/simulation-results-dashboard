@@ -16,7 +16,7 @@ const EVENT_TEXT = {
 
 export default function DemandDetailPage() {
   const { id } = useParams()
-  const { criterion, toast } = useApp()
+  const { criterion, toast, projects } = useApp()
   const demand = useApi(() => api.demand(id), [id])
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
@@ -30,6 +30,7 @@ export default function DemandDetailPage() {
       toast(`Demand ${d.id} updated`)
       setEditing(false)
       demand.reload()
+      projects.reload()   // open-demand counts
     } catch (err) {
       toast(`Could not save: ${err.message}`, 'error')
     } finally {

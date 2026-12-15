@@ -3,60 +3,221 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { useApp } from '../App.jsx'
 import { useApi } from '../useApi.js'
-import { comparePath, dateTime, hz, mm, projectPath, trimNumber } from '../format.js'
-import CriterionBar from '../components/CriterionBar.jsx'
+import { dateTime, hz, mm, NA, projectPath, shortHash, signedHz, signedMm, trimNumber } from '../format.js'
 import CreateDemandDialog from '../components/CreateDemandDialog.jsx'
-import { PeakTrendChart, ResponseChart } from '../components/charts.jsx'
-import { DemandStatusBadge, ErrorNotice, Segmented, Skeleton, StatusBadge, TrendText } from '../components/ui.jsx'
+import { DifferenceChart, ResponseChart } from '../components/charts.jsx'
+import { ArrowIcon } from '../components/icons.jsx'
+import {
+  DemandStatusBadge, ErrorNotice, Menu, PartThumb, Segmented, Skeleton, StatusBadge, StatusDot, TrendText,
+} from '../components/ui.jsx'
 
-function ResultSummary({ result, openDemand, onCreateDemand, previousRevision }) {
+const toSeries = (r, role) => ({
+  key: r.revision, label: r.revision, role, samples: r.samples,
+  peak: r.peak_magnitude_mm === null ? null : { f: r.peak_frequency_hz, m: r.peak_magnitude_mm },
+})
+
+/** Lower displacement is better: a negative change is good (green), a positive one bad (red). */
+const changeClass = (value, higherIsBetter = false) =>
+  value === null || value === undefined || Math.abs(value) < 1e-9 ? '' : (value < 0) !== higherIsBetter ? 'pos' : 'neg'
+
+function DataTable({ results }) {
+  const freqs = [...new Set(results.flatMap((r) => r.samples.map((s) => s.frequency_hz)))].sort((a, b) => a - b)
+  const lookup = results.map((r) => new Map(r.samples.map((s) => [s.frequency_hz, s.magnitude_mm])))
+  return (
+    <div className="table-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
+      <table className="num">
+        <thead><tr><th scope="col" className="r">Frequency [Hz]</th>{results.map((r) => <th key={r.revision} scope="col" className="r">{r.revision} [mm]</th>)}</tr></thead>
+        <tbody>
+          {freqs.map((f) => (
+            <tr key={f}>
+              <td className="r">{trimNumber(f)}</td>
+              {lookup.map((m, i) => <td key={results[i].revision} className="r">{m.has(f) ? m.get(f).toFixed(1) : <span className="muted">not sampled</span>}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function Assessment({ result, demand, onCreateDemand }) {
   const failed = result.status !== 'PASS'
   return (
-    <section className="card" aria-labelledby="summary-title">
-      <div className="card-head">
-        <h3 id="summary-title">{result.revision} summary</h3>
-        <StatusBadge status={result.status} />
+    <section className="card" aria-labelledby="assessment-title" style={{ gap: 20 }}>
+      <h3 id="assessment-title">Assessment</h3>
+      <div className="row">
+        <StatusBadge status={result.status} large />
+        <span className="muted small">{result.project} · {result.revision}</span>
       </div>
-      <div className={`reason${result.status === 'FAIL' ? ' fail' : ''}`}>{result.reason}.</div>
-      <div className="metrics">
-        <div className="metric">
+      <p>{result.reason}.</p>
+      <div className="facts">
+        <div className="fact">
           <span className="label">Peak, {trimNumber(result.range_min_hz)} to {trimNumber(result.range_max_hz)} Hz</span>
-          <span className="value">{mm(result.peak_magnitude_mm)}</span>
-          <span className="sub">at {hz(result.peak_frequency_hz)}</span>
+          <span className="big">{mm(result.peak_magnitude_mm)} <span className="at">@ {hz(result.peak_frequency_hz)}</span></span>
         </div>
-        <div className="metric">
+        <div className="fact">
           <span className="label">Margin to {trimNumber(result.limit_mm)} mm limit</span>
-          <span className="value">{result.margin_mm === null ? 'n/a' : `${result.margin_mm >= 0 ? '' : '-'}${Math.abs(result.margin_mm).toFixed(1)} mm`}</span>
-          <span className="sub">{result.margin_mm === null ? '' : result.margin_mm >= 0 ? 'below the limit' : 'over the limit'}</span>
+          <span className={`big ${changeClass(result.margin_mm, true)}`}>{signedMm(result.margin_mm)}</span>
+        </div>
+        <div className="fact">
+          <span className="label">Full-range peak (context, not assessed)</span>
+          <span className="value num">{mm(result.overall_peak_magnitude_mm)} @ {hz(result.overall_peak_frequency_hz)}</span>
+        </div>
+        <div className="fact">
+          <span className="label">Samples assessed</span>
+          <span className="value num">{result.samples_in_range} of {result.sample_count} <span className="muted">({result.exceedance_count} over the limit)</span></span>
+        </div>
+        {result.peak_frequency_hz !== null && (
+          <div className="fact">
+            <span className="label">Peak resolution</span>
+            <span className="value num">
+              Neighbouring samples at {hz(result.peak_neighbour_below_hz)} and {hz(result.peak_neighbour_above_hz)}
+            </span>
+            <span className="small muted">The true resonance peak may lie between samples and be higher.</span>
+          </div>
+        )}
+        <div className="fact">
+          <span className="label">Source</span>
+          <span><code>{result.source_file}</code></span>
+          <span className="small muted mono">sha256 {shortHash(result.sha256)} · imported {dateTime(result.imported_at)}</span>
         </div>
       </div>
-      <dl className="facts small">
-        <dt>Samples in range</dt><dd>{result.samples_in_range} of {result.sample_count} ({result.exceedance_count} over the limit)</dd>
-        <dt>Whole sweep peak</dt><dd>{mm(result.overall_peak_magnitude_mm)} at {hz(result.overall_peak_frequency_hz)} <span className="muted">(context only)</span></dd>
-        <dt>Frequency span</dt><dd>{hz(result.min_frequency_hz)} to {hz(result.max_frequency_hz)}</dd>
-        <dt>Source file</dt><dd>{result.source_file}{result.source_status !== 'imported' && <span> ({result.source_status})</span>}</dd>
-        <dt>Imported</dt><dd>{dateTime(result.imported_at)}</dd>
-      </dl>
       {result.source_status !== 'imported' && result.source_message && (
         <div className="notice error" role="alert">The source file has a problem, so this shows the last valid import: {result.source_message}</div>
       )}
       {result.warnings.map((w) => <div key={w} className="notice">Import warning: {w}</div>)}
-      <div className="row">
-        {openDemand ? (
+
+      <hr className="divider" />
+      <div className="stack" style={{ gap: 10 }}>
+        <h3>Follow-up</h3>
+        {demand ? (
           <>
-            <span className="small">
-              Tracked by <Link to={`/demands/${openDemand.id}`}>demand {openDemand.id}</Link>
-              {openDemand.origin && openDemand.origin.revision !== result.revision ? ` (raised on ${openDemand.origin.revision})` : ''}{' '}
-              <DemandStatusBadge status={openDemand.status} />
-            </span>
-            {failed && openDemand.origin?.result_id !== result.result_id && (
-              <button type="button" className="btn ghost" onClick={onCreateDemand}>Create separate demand</button>
+            <p className="small">
+              <Link to={`/demands/${demand.id}`}>Demand #{demand.id}</Link> <DemandStatusBadge status={demand.status} />{' '}
+              {demand.origin ? `from the ${demand.origin.revision} finding covers this revision.` : 'covers this component.'}
+            </p>
+            {failed && demand.origin?.result_id !== result.result_id && (
+              <div><button type="button" className="btn small" onClick={onCreateDemand}>Create separate demand</button></div>
             )}
           </>
         ) : failed ? (
-          <button type="button" className="btn primary" onClick={onCreateDemand}>Create demand</button>
-        ) : null}
-        {previousRevision && <Link className="small" to={comparePath(result.project, previousRevision, result.revision)}>Compare with {previousRevision}</Link>}
+          <>
+            <p className="small muted">No open demand covers this result yet.</p>
+            <div><button type="button" className="btn primary" onClick={onCreateDemand}>Create demand</button></div>
+          </>
+        ) : <p className="small muted">No open demand covers this revision.</p>}
+      </div>
+    </section>
+  )
+}
+
+function Comparison({ project, revisions, base, target, onBase, criterion }) {
+  const cmp = useApi(() => api.compare(project, base, target), [project, base, target])
+  const c = cmp.data
+  return (
+    <section className="card" aria-labelledby="cmp-title" style={{ gap: 20 }}>
+      <div className="card-head">
+        <h3 id="cmp-title">Revision comparison</h3>
+        <div className="row" style={{ gap: 8 }}>
+          <span className="caption muted">Base</span>
+          <Menu label="Base revision" value={base} onChange={onBase} align="right"
+            options={revisions.filter((r) => r !== target).map((r) => ({ value: r, label: r }))} />
+          <ArrowIcon dir="right" />
+          <span className="tag">{target}</span>
+        </div>
+      </div>
+      <ErrorNotice error={cmp.error} onRetry={cmp.reload} />
+      {!c ? <Skeleton height={240} /> : (
+        <>
+          <div className="row">
+            <strong>{base} <ArrowIcon dir="right" /> {target}</strong>
+            <TrendText trend={c.trend} />
+            <span className="row" style={{ gap: 6 }}><StatusBadge status={c.base.status} /><ArrowIcon dir="right" /><StatusBadge status={c.target.status} /></span>
+          </div>
+          {c.note && <div className="notice">{c.note}</div>}
+          <div className="grid-cmp">
+            <div className="stack">
+              <div className="table-wrap">
+                <table className="num">
+                  <thead><tr><th scope="col">Metric</th><th scope="col" className="r">{base}</th><th scope="col" className="r">{target}</th><th scope="col" className="r">Change</th></tr></thead>
+                  <tbody>
+                    <tr><td>Peak magnitude ({trimNumber(criterion.range_min_hz)} to {trimNumber(criterion.range_max_hz)} Hz)</td><td className="r">{mm(c.base.peak_magnitude_mm)}</td><td className="r">{mm(c.target.peak_magnitude_mm)}</td><td className={`r ${changeClass(c.delta_peak_mm)}`}>{signedMm(c.delta_peak_mm)}</td></tr>
+                    <tr><td>Peak frequency</td><td className="r">{hz(c.base.peak_frequency_hz)}</td><td className="r">{hz(c.target.peak_frequency_hz)}</td><td className="r">{signedHz(c.peak_frequency_shift_hz)}</td></tr>
+                    <tr><td>Margin to limit</td><td className="r">{signedMm(c.base.margin_mm)}</td><td className="r">{signedMm(c.target.margin_mm)}</td><td className={`r ${changeClass(c.delta_margin_mm, true)}`}>{signedMm(c.delta_margin_mm)}</td></tr>
+                    <tr><td>Peak magnitude (full response)</td><td className="r">{mm(c.base.overall_peak_magnitude_mm)}</td><td className="r">{mm(c.target.overall_peak_magnitude_mm)}</td><td className={`r ${changeClass(c.delta_overall_peak_mm)}`}>{signedMm(c.delta_overall_peak_mm)}</td></tr>
+                    <tr><td>Samples over the limit</td><td className="r">{c.base.exceedance_count}</td><td className="r">{c.target.exceedance_count}</td><td className="r" /></tr>
+                  </tbody>
+                </table>
+              </div>
+              <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                {c.largest_decrease && <li>Largest decrease at a common sample: <strong className="num">{signedMm(c.largest_decrease.delta_mm)}</strong> at {hz(c.largest_decrease.frequency_hz)}</li>}
+                {c.largest_increase && <li>Largest increase at a common sample: <strong className="num">{signedMm(c.largest_increase.delta_mm)}</strong> at {hz(c.largest_increase.frequency_hz)}</li>}
+                {!c.largest_decrease && !c.largest_increase && <li>No change at the frequencies both revisions sampled.</li>}
+              </ul>
+            </div>
+            <div className="stack" style={{ gap: 8 }}>
+              <p className="small muted">
+                Change across frequency ({target} minus {base}); below zero means less displacement.
+                {c.difference.some((p) => p.interpolated) ? ' Hollow points use a straight-line estimate for a frequency only one revision sampled.' : ''}
+              </p>
+              <DifferenceChart points={c.difference} criterion={criterion} baseLabel={base} targetLabel={target} />
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+function AcrossRevisions({ project, entries, selected, demands, onSelect }) {
+  return (
+    <section className="card" aria-labelledby="across-title">
+      <div className="card-head">
+        <div>
+          <h3 id="across-title">Across revisions</h3>
+          <p>How the peak in the assessed range moved from revision to revision. Lower is better.</p>
+        </div>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Revision</th><th scope="col">Result</th>
+              <th scope="col" className="r">Peak ({entries[0]?.result.range_min_hz ?? 0} to {entries[0]?.result.range_max_hz ?? 50} Hz)</th>
+              <th scope="col" className="r">At</th><th scope="col" className="r">Change vs previous</th>
+              <th scope="col">Trend</th><th scope="col">Demands</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((e) => {
+              const r = e.result
+              const covering = demands.filter((d) => d.history.some((h) => h.result_id === r.result_id))
+              const wasStatus = e.status_change ? e.status_change.split(' -> ')[0] : null
+              return (
+                <tr key={r.revision} className={`clickable${r.revision === selected ? ' selected' : ''}`} onClick={() => onSelect(r.revision)}>
+                  <td><Link to={projectPath(project, r.revision)} onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); onSelect(r.revision) }}>{r.revision}</Link></td>
+                  <td><span className="row" style={{ gap: 6 }}><StatusBadge status={r.status} />{wasStatus && <span className="small muted">(was {wasStatus.toLowerCase()})</span>}</span></td>
+                  <td className="r">{mm(r.peak_magnitude_mm)}</td>
+                  <td className="r">{hz(r.peak_frequency_hz)}</td>
+                  <td className={`r ${changeClass(e.delta_peak_mm)}`}>{e.delta_peak_mm === null ? <span className="muted">{NA}</span> : signedMm(e.delta_peak_mm)}</td>
+                  <td><TrendText trend={e.trend} /></td>
+                  <td>
+                    <span className="chips">
+                      {covering.length === 0 && <span className="muted small">none</span>}
+                      {covering.map((d) => (
+                        <span key={d.id} className="demand-chip">
+                          <Link to={`/demands/${d.id}`} onClick={(ev) => ev.stopPropagation()}>#{d.id}</Link>
+                          {d.origin?.result_id === r.result_id && <span className="small muted">origin</span>}
+                          <DemandStatusBadge status={d.status} />
+                        </span>
+                      ))}
+                    </span>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
     </section>
   )
@@ -65,138 +226,102 @@ function ResultSummary({ result, openDemand, onCreateDemand, previousRevision })
 export default function ProjectPage() {
   const { project } = useParams()
   const [params, setParams] = useSearchParams()
-  const { criterion } = useApp()
+  const { criterion, projects } = useApp()
   const [focus, setFocus] = useState('full')
+  const [showOthers, setShowOthers] = useState(true)
+  const [showTable, setShowTable] = useState(false)
   const [dialog, setDialog] = useState(false)
 
   const trace = useApi(() => api.trace(project), [project])
   const entries = trace.data ?? []
-  const revision = params.get('rev') || entries[entries.length - 1]?.result.revision
-  const result = useApi(() => (revision ? api.result(project, revision) : Promise.resolve(null)), [project, revision])
-  const demands = useApi(() => api.demands({ project }), [project])
+  const revisions = entries.map((e) => e.result.revision)
+  const revision = params.get('rev') && revisions.includes(params.get('rev')) ? params.get('rev') : revisions[revisions.length - 1]
+  const index = revisions.indexOf(revision)
+  const defaultBase = index > 0 ? revisions[index - 1] : revisions[1] ?? null
+  const base = params.get('base') && params.get('base') !== revision && revisions.includes(params.get('base')) ? params.get('base') : defaultBase
 
-  const current = result.data
-  const index = entries.findIndex((e) => e.result.revision === revision)
-  const previousRevision = index > 0 ? entries[index - 1].result.revision : null
-  // A demand raised on an earlier revision already follows this one (it is in its history),
-  // so point to it instead of inviting a replacement demand for every revision.
-  const openDemand = (demands.data ?? []).find(
-    (d) => d.status !== 'Resolved' && d.history.some((h) => h.result_id === current?.result_id),
+  // Every revision's samples, so the other curves can be drawn behind the selected one.
+  const details = useApi(
+    () => (trace.data ? Promise.all(trace.data.map((e) => api.result(project, e.result.revision))) : Promise.resolve(null)),
+    [project, trace.data],
   )
+  const demands = useApi(() => api.demands({ project }), [project])
+  const all = details.data ?? []
+  const current = all.find((r) => r.revision === revision)
+  const baseResult = all.find((r) => r.revision === base)
+  const image = (projects.data ?? []).find((p) => p.name === project)?.image_url
+  const demandList = demands.data ?? []
+  const covering = demandList.find((d) => d.status !== 'Resolved' && d.history.some((h) => h.result_id === current?.result_id))
+
+  const select = (rev) => setParams({ rev }, { replace: true })
+  const setBase = (b) => setParams({ rev: revision, base: b }, { replace: true })
+
+  const series = current ? [
+    toSeries(current, 'selected'),
+    ...(baseResult ? [toSeries(baseResult, 'base')] : []),
+    ...(showOthers ? all.filter((r) => r !== current && r !== baseResult).map((r) => toSeries(r, 'other')) : []),
+  ] : []
+  const tableResults = current ? [...all].filter((r) => series.some((s) => s.key === r.revision)) : []
 
   return (
     <div className="page">
-      <div className="page-head">
-        <nav className="crumbs" aria-label="Breadcrumb"><Link to="/">Results</Link><span aria-hidden="true">/</span><span>{project}</span></nav>
-        <h1>{project}</h1>
-        <p>Project / component with {entries.length} revision{entries.length === 1 ? '' : 's'} on record.</p>
+      <div className="part-head">
+        <PartThumb name={project} src={image} large />
+        <div className="page-head">
+          <nav className="crumbs" aria-label="Breadcrumb"><Link to="/">Overview</Link><span aria-hidden="true">/</span><span>{project}</span></nav>
+          <h1>{project}</h1>
+          <p className="small">
+            {entries.length} revision{entries.length === 1 ? '' : 's'}
+            {revision && <> · showing <strong>{revision}</strong>{base && <> compared with <strong>{base}</strong></>}</>}
+          </p>
+        </div>
       </div>
-      <CriterionBar />
       <ErrorNotice error={trace.error} onRetry={trace.reload} />
 
       {entries.length > 0 && (
-        <div className="row between">
-          <Segmented
-            label="Revision"
-            value={revision}
-            onChange={(rev) => setParams({ rev }, { replace: true })}
-            options={entries.map((e) => ({ value: e.result.revision, label: <>{e.result.revision}<span className="muted small">{e.result.status === 'PASS' ? 'pass' : e.result.status === 'FAIL' ? 'fail' : 'n/a'}</span></> }))}
-          />
-          {entries.length > 1 && (
-            <Link className="btn" to={comparePath(project, entries[0].result.revision, entries[entries.length - 1].result.revision)}>Compare revisions</Link>
-          )}
+        <div>
+          <Segmented label="Revision" className="tabs" value={revision} onChange={select}
+            options={entries.map((e) => ({
+              value: e.result.revision,
+              label: <><StatusDot status={e.result.status} />{e.result.revision}<span className="peak num">{mm(e.result.peak_magnitude_mm)}</span></>,
+            }))} />
         </div>
       )}
 
       <div className="grid-2">
         <section className="card" aria-labelledby="chart-title">
           <div className="card-head">
-            <div>
-              <h3 id="chart-title">Frequency response, {revision}</h3>
-              <p>Magnitude [mm] against frequency [Hz]. Straight lines join the simulated samples.</p>
+            <h3 id="chart-title">Frequency response, {revision}</h3>
+            <div className="chart-controls">
+              <Segmented label="Frequency range" value={focus} onChange={setFocus}
+                options={[{ value: 'full', label: 'Full response' }, { value: 'focus', label: `Focus ${trimNumber(criterion?.range_min_hz ?? 0)} to ${trimNumber(criterion?.range_max_hz ?? 50)} Hz` }]} />
+              {entries.length > 2 && (
+                <label className="check"><input type="checkbox" checked={showOthers} onChange={(e) => setShowOthers(e.target.checked)} />Other revisions</label>
+              )}
+              <label className="check"><input type="checkbox" checked={showTable} onChange={(e) => setShowTable(e.target.checked)} />Data table</label>
             </div>
-            <Segmented label="Frequency range" value={focus} onChange={setFocus}
-              options={[{ value: 'full', label: 'Full sweep' }, { value: 'focus', label: `0 to ${criterion?.range_max_hz ?? 50} Hz` }]} />
           </div>
-          {current ? (
-            <ResponseChart
-              criterion={criterion}
-              focus={focus === 'focus'}
-              series={[{
-                key: current.revision, label: current.revision, role: 'target', samples: current.samples,
-                peak: current.peak_magnitude_mm === null ? null : { f: current.peak_frequency_hz, m: current.peak_magnitude_mm },
-              }]}
-            />
-          ) : result.error ? <ErrorNotice error={result.error} onRetry={result.reload} /> : <Skeleton height={360} />}
+          {current ? <ResponseChart criterion={criterion} focus={focus === 'focus'} series={series} />
+            : details.error ? <ErrorNotice error={details.error} onRetry={details.reload} /> : <Skeleton height={400} />}
+          {showTable && current && <DataTable results={tableResults} />}
+          <p className="card-foot">
+            Dots are simulated samples; lines between them are drawn straight and are not simulated values.
+            Shaded band: the {trimNumber(criterion?.range_min_hz ?? 0)} to {trimNumber(criterion?.range_max_hz ?? 50)} Hz range assessed against the {trimNumber(criterion?.limit_mm ?? 15)} mm limit.
+          </p>
         </section>
-        {current ? (
-          <ResultSummary result={current} openDemand={openDemand} previousRevision={previousRevision} onCreateDemand={() => setDialog(true)} />
-        ) : <div className="card"><Skeleton count={5} /></div>}
+        {current ? <Assessment result={current} demand={covering} onCreateDemand={() => setDialog(true)} />
+          : <div className="card"><Skeleton count={6} /></div>}
       </div>
 
-      <section className="card" aria-labelledby="trace-title">
-        <div className="card-head">
-          <div>
-            <h3 id="trace-title">Revision history</h3>
-            <p>How the peak in the assessed range moved from revision to revision. Lower is better.</p>
-          </div>
-        </div>
-        <PeakTrendChart criterion={criterion}
-          entries={entries.map((e) => ({ revision: e.result.revision, peak: e.result.peak_magnitude_mm, status: e.result.status }))} />
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Revision</th><th scope="col">Result</th>
-                <th scope="col" className="r">Peak [mm]</th><th scope="col" className="r">At [Hz]</th>
-                <th scope="col">Change vs previous</th><th scope="col" className="hide-sm">Status change</th><th scope="col" />
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((e) => (
-                <tr key={e.result.revision} className={`clickable${e.result.revision === revision ? ' selected' : ''}`}
-                  onClick={() => setParams({ rev: e.result.revision }, { replace: true })}>
-                  <td><Link to={projectPath(project, e.result.revision)} onClick={(ev) => ev.stopPropagation()}>{e.result.revision}</Link></td>
-                  <td><StatusBadge status={e.result.status} /></td>
-                  <td className="r">{e.result.peak_magnitude_mm?.toFixed(1) ?? 'n/a'}</td>
-                  <td className="r">{e.result.peak_frequency_hz === null ? 'n/a' : trimNumber(e.result.peak_frequency_hz)}</td>
-                  <td><TrendText trend={e.trend} delta={e.delta_peak_mm ?? undefined} /></td>
-                  <td className="hide-sm">{e.status_change ? e.status_change.replace('->', 'to') : <span className="muted">none</span>}</td>
-                  <td className="r">
-                    {e.previous_revision && (
-                      <Link to={comparePath(project, e.previous_revision, e.result.revision)} onClick={(ev) => ev.stopPropagation()}>
-                        Compare with {e.previous_revision}
-                      </Link>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      {base && revision && criterion && (
+        <Comparison project={project} revisions={revisions} base={base} target={revision} onBase={setBase} criterion={criterion} />
+      )}
 
-      <section className="card" aria-labelledby="demands-title">
-        <div className="card-head">
-          <div>
-            <h3 id="demands-title">Demands for {project}</h3>
-            <p>Follow-up items raised for this component, with where they came from.</p>
-          </div>
-          <Link to={`/demands?project=${encodeURIComponent(project)}`}>Open in demands table</Link>
-        </div>
-        {(demands.data ?? []).length === 0 ? <p className="muted small">No demands yet. Create one from a failed result above.</p> : (
-          <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-            {demands.data.map((d) => (
-              <li key={d.id} className="row between notice">
-                <span className="row"><Link to={`/demands/${d.id}`}>Demand {d.id}</Link><DemandStatusBadge status={d.status} /><span>{d.description}</span></span>
-                <span className="small muted">{d.origin ? `From ${d.origin.revision}, ${mm(d.origin.value_mm)} at ${hz(d.origin.frequency_hz)}` : 'Created manually'}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {entries.length > 0 && <AcrossRevisions project={project} entries={entries} selected={revision} demands={demandList} onSelect={select} />}
 
-      {dialog && current && <CreateDemandDialog result={current} onClose={() => setDialog(false)} onCreated={demands.reload} />}
+      {dialog && current && (
+        <CreateDemandDialog result={current} onClose={() => setDialog(false)} onCreated={demands.reload} />
+      )}
     </div>
   )
 }
