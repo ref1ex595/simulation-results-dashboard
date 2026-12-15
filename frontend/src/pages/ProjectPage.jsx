@@ -43,7 +43,16 @@ function ResultSummary({ result, openDemand, onCreateDemand, previousRevision })
       {result.warnings.map((w) => <div key={w} className="notice">Import warning: {w}</div>)}
       <div className="row">
         {openDemand ? (
-          <span className="small">Tracked by <Link to={`/demands/${openDemand.id}`}>demand {openDemand.id}</Link> <DemandStatusBadge status={openDemand.status} /></span>
+          <>
+            <span className="small">
+              Tracked by <Link to={`/demands/${openDemand.id}`}>demand {openDemand.id}</Link>
+              {openDemand.origin && openDemand.origin.revision !== result.revision ? ` (raised on ${openDemand.origin.revision})` : ''}{' '}
+              <DemandStatusBadge status={openDemand.status} />
+            </span>
+            {failed && openDemand.origin?.result_id !== result.result_id && (
+              <button type="button" className="btn ghost" onClick={onCreateDemand}>Create separate demand</button>
+            )}
+          </>
         ) : failed ? (
           <button type="button" className="btn primary" onClick={onCreateDemand}>Create demand</button>
         ) : null}
@@ -69,7 +78,11 @@ export default function ProjectPage() {
   const current = result.data
   const index = entries.findIndex((e) => e.result.revision === revision)
   const previousRevision = index > 0 ? entries[index - 1].result.revision : null
-  const openDemand = (demands.data ?? []).find((d) => d.origin?.result_id === current?.result_id && d.status !== 'Resolved')
+  // A demand raised on an earlier revision already follows this one (it is in its history),
+  // so point to it instead of inviting a replacement demand for every revision.
+  const openDemand = (demands.data ?? []).find(
+    (d) => d.status !== 'Resolved' && d.history.some((h) => h.result_id === current?.result_id),
+  )
 
   return (
     <div className="page">

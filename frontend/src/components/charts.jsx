@@ -29,6 +29,12 @@ function niceMax(value) {
   return Math.ceil(value / step) * step
 }
 
+/** Round tick values (0, 5, 10, ...) so readings against the 15 mm limit are easy. */
+function niceTicks(max) {
+  const step = max > 20 ? 5 : 2
+  return Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step)
+}
+
 function ResponseTooltip({ active, payload, label, series }) {
   if (!active || !payload?.length) return null
   return (
@@ -81,7 +87,7 @@ export function ResponseChart({ series, criterion, focus = false, height }) {
             <XAxis dataKey="f" type="number" domain={[0, maxF]} allowDataOverflow tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']}>
               <Label value="Frequency [Hz]" position="bottom" offset={4} fill={c.text} fontSize={12} />
             </XAxis>
-            <YAxis domain={[0, yMax]} tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} width={48}>
+            <YAxis domain={[0, yMax]} ticks={niceTicks(yMax)} tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} width={48}>
               <Label value="Magnitude [mm]" angle={-90} position="insideLeft" offset={8} fill={c.text} fontSize={12} style={{ textAnchor: 'middle' }} />
             </YAxis>
             <ReferenceLine y={criterion.limit_mm} stroke={c['chart-limit']} strokeDasharray="6 4" strokeWidth={1.5} ifOverflow="extendDomain">
@@ -98,10 +104,9 @@ export function ResponseChart({ series, criterion, focus = false, height }) {
               />
             ))}
             {series.filter((s) => s.peak && s.peak.f <= maxF).map((s) => (
+              // Peaks sit close to the limit line, so their values go in the legend, not as text on the plot.
               <ReferenceDot key={`${s.key}-peak`} x={s.peak.f} y={s.peak.m} r={6}
-                fill={s.peak.m > criterion.limit_mm ? c['fail-bg'] : colorOf(s)} stroke={c.card} strokeWidth={2}>
-                <Label value={`${s.label}: ${mm(s.peak.m)} @ ${hz(s.peak.f)}`} position={s.role === 'base' ? 'left' : 'top'} offset={10} fill={c.text} fontSize={12} />
-              </ReferenceDot>
+                fill={s.peak.m > criterion.limit_mm ? c['fail-bg'] : colorOf(s)} stroke={c.text} strokeWidth={2} />
             ))}
           </LineChart>
         </ResponsiveContainer>
@@ -110,7 +115,9 @@ export function ResponseChart({ series, criterion, focus = false, height }) {
         {series.map((s) => (
           <span key={s.key} className="legend-item" style={{ color: colorOf(s) }}>
             <span className={`legend-swatch${s.role === 'base' ? ' dashed' : ''}`} />
-            <span style={{ color: c.text }}>{s.label}</span>
+            <span style={{ color: c.text }} className="num">
+              {s.label}{s.peak ? `, peak ${mm(s.peak.m)} at ${hz(s.peak.f)}` : ', no peak in range'}
+            </span>
           </span>
         ))}
         <span className="legend-item" style={{ color: c['chart-limit'] }}>
@@ -118,7 +125,7 @@ export function ResponseChart({ series, criterion, focus = false, height }) {
           <span style={{ color: c.text }}>Limit {trimNumber(criterion.limit_mm)} mm</span>
         </span>
         <span className="legend-item"><span className="legend-area" />Assessed range</span>
-        <span className="legend-item">Large dot = peak in assessed range</span>
+        <span className="legend-item">Large ringed dot: peak in assessed range</span>
       </div>
     </div>
   )
@@ -127,7 +134,8 @@ export function ResponseChart({ series, criterion, focus = false, height }) {
 function StatusDot({ cx, cy, payload, colors }) {
   if (cx === undefined || cy === undefined || payload.peak === null) return null
   const fail = payload.status === 'FAIL'
-  return <circle cx={cx} cy={cy} r={5.5} fill={fail ? colors['fail-bg'] : colors['chart-target']} stroke={colors.card} strokeWidth={2} />
+  // Fail dots get a ring in the text colour so they stay visible on dark backgrounds too.
+  return <circle cx={cx} cy={cy} r={5.5} fill={fail ? colors['fail-bg'] : colors['chart-target']} stroke={fail ? colors.text : colors.card} strokeWidth={2} />
 }
 
 /** Peak (in the assessed range) per revision, against the limit: the "trace" view of one component. */
@@ -143,11 +151,11 @@ export function PeakTrendChart({ entries, criterion, height = 220 }) {
         <LineChart data={data} margin={{ top: 24, right: 24, bottom: 8, left: 8 }}>
           <CartesianGrid stroke={c['chart-grid']} strokeDasharray="2 4" vertical={false} />
           <XAxis dataKey="revision" tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} padding={{ left: 24, right: 24 }} />
-          <YAxis domain={[0, yMax]} tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} width={48}>
+          <YAxis domain={[0, yMax]} ticks={niceTicks(yMax)} tick={{ fill: c.text, fontSize: 12 }} stroke={c['chart-grid']} width={48}>
             <Label value="Peak [mm]" angle={-90} position="insideLeft" offset={8} fill={c.text} fontSize={12} style={{ textAnchor: 'middle' }} />
           </YAxis>
           <ReferenceLine y={criterion.limit_mm} stroke={c['chart-limit']} strokeDasharray="6 4" strokeWidth={1.5}>
-            <Label value={`Limit ${trimNumber(criterion.limit_mm)} mm`} position="insideTopRight" fill={c['chart-limit']} fontSize={12} />
+            <Label value={`Limit ${trimNumber(criterion.limit_mm)} mm`} position="insideBottomLeft" fill={c['chart-limit']} fontSize={12} />
           </ReferenceLine>
           <Tooltip content={({ active, payload }) => active && payload?.length ? (
             <div className="chart-tip num">

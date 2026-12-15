@@ -6,7 +6,7 @@ import { useApi } from '../useApi.js'
 import { comparePath, dateTime, hz, mm, projectPath, signedMm, trimNumber } from '../format.js'
 import { PeakTrendChart } from '../components/charts.jsx'
 import { DemandStatusBadge, ErrorNotice, Menu, Skeleton, StatusBadge, TrendText } from '../components/ui.jsx'
-import { DEMAND_STATUSES, OriginText } from './DemandsPage.jsx'
+import { DEMAND_STATUSES } from './DemandsPage.jsx'
 
 const EVENT_TEXT = {
   created: (e) => `Created: "${e.new_value}"`,
@@ -94,7 +94,7 @@ export default function DemandDetailPage() {
               {d.origin.source_changed_since && (
                 <div className="notice error">The {d.origin.revision} file was re-imported with different data after this demand was raised. The values above are what the demand was raised on; the history below shows the current data.</div>
               )}
-              <p className="small"><OriginText demand={d} /></p>
+              <Link className="small" to={projectPath(d.project, d.origin.revision)}>Open the originating result</Link>
             </>
           ) : <p className="muted">Created manually for {d.project}; no single triggering finding.</p>}
         </section>

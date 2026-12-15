@@ -96,14 +96,37 @@ export function Segmented({ options, value, onChange, label, bare = false }) {
 export function Menu({ label, value, options, onChange, buttonLabel, align = 'left' }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
+  const [place, setPlace] = useState(null)
   const ref = useRef(null)
   const current = options.find((o) => o.value === value)
+
+  // The list is positioned against the window (position: fixed), so a scrolling table
+  // around the button cannot clip it. It closes on scroll or resize instead of drifting.
+  useLayoutEffect(() => {
+    if (!open) return
+    const rect = ref.current.querySelector('button').getBoundingClientRect()
+    const listHeight = options.length * 40 + 10
+    const below = rect.bottom + 4 + listHeight <= window.innerHeight
+    setPlace({
+      top: below ? rect.bottom + 4 : Math.max(8, rect.top - 4 - listHeight),
+      left: align === 'right' ? 'auto' : rect.left,
+      right: align === 'right' ? window.innerWidth - rect.right : undefined,
+      minWidth: rect.width,
+    })
+  }, [open, align, options.length])
 
   useEffect(() => {
     if (!open) return
     const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    const dismiss = () => setOpen(false)
     document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
+    window.addEventListener('resize', dismiss)
+    window.addEventListener('scroll', dismiss, true)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      window.removeEventListener('resize', dismiss)
+      window.removeEventListener('scroll', dismiss, true)
+    }
   }, [open])
 
   const choose = (option) => {
@@ -135,8 +158,8 @@ export function Menu({ label, value, options, onChange, buttonLabel, align = 'le
         {buttonLabel ?? current?.label ?? label}
         <span aria-hidden="true" className="muted">{'▾'}</span>
       </button>
-      {open && (
-        <ul className="menu-list" role="listbox" aria-label={label} style={align === 'right' ? { left: 'auto', right: 0 } : undefined}>
+      {open && place && (
+        <ul className="menu-list" role="listbox" aria-label={label} style={{ position: 'fixed', ...place }}>
           {options.map((o, i) => (
             <li
               key={String(o.value)} role="option" aria-selected={o.value === value}
