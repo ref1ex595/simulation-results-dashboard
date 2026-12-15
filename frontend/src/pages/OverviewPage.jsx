@@ -7,9 +7,8 @@ import { dateTime, hz, mm, projectPath } from '../format.js'
 import CriterionBar from '../components/CriterionBar.jsx'
 import { ErrorNotice, Skeleton, StatusBadge, TrendText } from '../components/ui.jsx'
 
-function ImportPanel({ onImported }) {
+function ImportPanel({ files, onImported }) {
   const { toast } = useApp()
-  const files = useApi(() => api.importFiles(), [])
   const [report, setReport] = useState(null)
   const [running, setRunning] = useState(false)
 
@@ -65,11 +64,16 @@ function ImportPanel({ onImported }) {
 
 export default function OverviewPage() {
   const projects = useApi(() => api.projects(), [])
+  const files = useApi(() => api.importFiles(), [])
   const { criterion } = useApp()
   const navigate = useNavigate()
   const list = projects.data ?? []
-  const revisions = [...new Set(list.flatMap((p) => p.revisions.map((r) => r.revision)))]
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  // A file that exists but failed to import is shown as such, never as "no file".
+  const failedFiles = new Set((files.data ?? []).filter((f) => f.status === 'error').map((f) => `${f.project}|${f.revision}`))
+  const revisions = [...new Set([
+    ...list.flatMap((p) => p.revisions.map((r) => r.revision)),
+    ...(files.data ?? []).filter((f) => f.status === 'error' && f.revision).map((f) => f.revision),
+  ])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
 
   return (
     <div className="page">
@@ -121,7 +125,9 @@ export default function OverviewPage() {
                                 <StatusBadge status={r.status} />
                                 <span className="num small">{mm(r.peak_magnitude_mm)} @ {hz(r.peak_frequency_hz)}</span>
                               </button>
-                            ) : <span className="muted small">No file</span>}
+                            ) : failedFiles.has(`${p.name}|${rev}`)
+                              ? <a href="#import-title" className="small">Import failed, see below</a>
+                              : <span className="muted small">No file</span>}
                           </td>
                         )
                       })}
@@ -135,7 +141,7 @@ export default function OverviewPage() {
           </div>
         )}
       </section>
-      <ImportPanel onImported={projects.reload} />
+      <ImportPanel files={files} onImported={projects.reload} />
       {criterion && (
         <p className="small muted">
           Lower peak magnitude is treated as better. Changes of {criterion.trend_tolerance_mm} mm or less count as unchanged.
