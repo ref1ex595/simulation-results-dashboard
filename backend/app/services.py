@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from .assessment import Status, Trend, trend
-from .config import CRITERION
+from .config import CRITERION, TREND_TOLERANCE_MM
 from .models import Demand, DemandEvent, Project, Result, Revision, utcnow
 from . import schemas
 
@@ -46,6 +46,7 @@ def criterion_out() -> schemas.CriterionOut:
     return schemas.CriterionOut(
         limit_mm=CRITERION.limit_mm, range_min_hz=CRITERION.range_min_hz,
         range_max_hz=CRITERION.range_max_hz, description=CRITERION.describe(),
+        trend_tolerance_mm=TREND_TOLERANCE_MM,
     )
 
 
@@ -123,9 +124,16 @@ def list_projects(session: Session) -> list[schemas.ProjectOverview]:
         results = project_results(session, project)
         open_count = sum(1 for d in project.demands if d.status != "Resolved")
         summaries = [summary(r) for r in results]
+        first, last = (results[0], results[-1]) if len(results) > 1 else (None, None)
+        delta = None
+        if first and first.peak_magnitude_mm is not None and last.peak_magnitude_mm is not None:
+            delta = _round(last.peak_magnitude_mm - first.peak_magnitude_mm)
         overviews.append(schemas.ProjectOverview(
             name=project.name, revisions=summaries,
             latest=summaries[-1] if summaries else None, open_demands=open_count,
+            first_to_latest_delta_mm=delta,
+            first_to_latest_trend=(trend(first.peak_magnitude_mm, last.peak_magnitude_mm).value
+                                   if first else Trend.NOT_COMPARABLE.value),
         ))
     return overviews
 

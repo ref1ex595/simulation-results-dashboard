@@ -19,6 +19,7 @@ class CriterionOut(BaseModel):
     range_min_hz: float
     range_max_hz: float
     description: str
+    trend_tolerance_mm: float
 
 
 class ResultSummary(BaseModel):
@@ -61,6 +62,8 @@ class ProjectOverview(BaseModel):
     revisions: list[ResultSummary]
     latest: ResultSummary | None
     open_demands: int
+    first_to_latest_delta_mm: float | None
+    first_to_latest_trend: str
 
 
 class RevisionOut(BaseModel):

@@ -16,6 +16,8 @@ def test_projects_and_revisions(inputs, client):
     assert [p["name"] for p in projects] == ["Bracket"]
     assert [r["revision"] for r in projects[0]["revisions"]] == ["rev1", "rev2", "rev3"]
     assert projects[0]["latest"]["status"] == "PASS"
+    assert projects[0]["first_to_latest_delta_mm"] == -5.0
+    assert projects[0]["first_to_latest_trend"] == "improved"
     assert client.get("/api/revisions").json()[0] == {"name": "rev1", "projects": ["Bracket"]}
 
 
