@@ -60,6 +60,20 @@ def test_compare_returns_difference_and_largest_decrease(inputs, client):
     assert c["largest_increase"] is None
 
 
+def test_compare_on_different_grids_flags_estimates_and_reads_changes_only_at_shared_samples(inputs, client):
+    inputs.write("rev1", "Bracket", FAILING)  # has 38 Hz, not 36 or 40
+    inputs.write("rev2", "Bracket", [(5, 1.0), (30, 4.0), (36, 10.0), (40, 12.0), (45, 3.0), (60, 1.0), (200, 0.5)])
+    client.post("/api/import")
+    c = client.get("/api/projects/Bracket/compare", params={"base": "rev1", "target": "rev2"}).json()
+    assert [p["frequency_hz"] for p in c["difference"]] == [5, 30, 36, 38, 40, 45, 60, 200]
+    assert {p["frequency_hz"] for p in c["difference"] if p["interpolated"]} == {36, 38, 40}
+    at_38 = next(p for p in c["difference"] if p["frequency_hz"] == 38)
+    assert at_38["delta_mm"] == pytest.approx(11.0 - 19.0)  # rev2 estimated halfway between 10 and 12
+    # Every shared sample is unchanged; the big drops exist only at estimated points, so none is reported.
+    assert c["largest_decrease"] is None and c["largest_increase"] is None
+    assert c["note"]
+
+
 def test_result_detail_names_the_samples_either_side_of_the_peak(inputs, client):
     inputs.write("rev1", "Bracket", FAILING)
     client.post("/api/import")

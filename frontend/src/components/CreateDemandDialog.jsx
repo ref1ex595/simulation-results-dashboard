@@ -14,7 +14,9 @@ export default function CreateDemandDialog({ result, projects = [], onClose, onC
   const navigate = useNavigate()
   const [project, setProject] = useState(result?.project ?? projects[0] ?? '')
   const [description, setDescription] = useState(
-    result
+    result && result.peak_frequency_hz === null
+      ? `Investigate inconclusive ${result.project} result in ${result.revision} (no samples to assess from ${trimNumber(result.range_min_hz)} to ${trimNumber(result.range_max_hz)} Hz)`
+      : result
       ? `Reduce ${result.project} peak displacement near ${trimNumber(result.peak_frequency_hz)} Hz (${mm(result.peak_magnitude_mm)} in ${result.revision}, limit ${trimNumber(result.limit_mm)} mm)`
       : '',
   )

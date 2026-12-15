@@ -83,6 +83,12 @@ function CriterionBar({ criterion }) {
 }
 
 /** Old /compare links (bookmarks, demand pages) now open the comparison on the project page. */
+/** A new project starts with a fresh page, so nothing from the previous project stays on screen. */
+function ProjectRoute() {
+  const { project } = useParams()
+  return <ProjectPage key={project} />
+}
+
 function CompareRedirect() {
   const { project } = useParams()
   const [params] = useSearchParams()
@@ -114,7 +120,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<OverviewPage />} />
               <Route path="/imports" element={<ImportsPage />} />
-              <Route path="/projects/:project" element={<ProjectPage />} />
+              <Route path="/projects/:project" element={<ProjectRoute />} />
               <Route path="/projects/:project/compare" element={<CompareRedirect />} />
               <Route path="/demands" element={<DemandsPage />} />
               <Route path="/demands/:id" element={<DemandDetailPage />} />

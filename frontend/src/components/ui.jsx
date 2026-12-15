@@ -35,10 +35,10 @@ export function TrendText({ trend, delta }) {
 
 /** Part picture from the input folder, or the first letter when there is none. */
 export function PartThumb({ name, src, large = false }) {
-  const [broken, setBroken] = useState(false)
+  const [broken, setBroken] = useState(null)   // the src that failed to load, so a new src gets a fresh try
   return (
     <span className={`thumb${large ? ' lg' : ''}`} aria-hidden="true">
-      {src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span className="initial">{name?.[0]}</span>}
+      {src && broken !== src ? <img key={src} src={src} alt="" onError={() => setBroken(src)} /> : <span className="initial">{name?.[0]}</span>}
     </span>
   )
 }

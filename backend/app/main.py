@@ -132,7 +132,7 @@ def create_app(database_url: str | None = None, input_dir: Path | None = None,
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):
-            if path.startswith("api/"):
+            if path == "api" or path.startswith("api/"):
                 raise HTTPException(404, "Unknown API route")
             # no-cache: the browser must check for a newer page after every rebuild
             # (the hashed files in /assets can be cached; index.html points at the current ones).

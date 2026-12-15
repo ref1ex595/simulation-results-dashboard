@@ -11,6 +11,7 @@ export function hz(value) {
 }
 
 export function trimNumber(value) {
+  if (value === null || value === undefined) return NA
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3)))
 }
 

@@ -113,7 +113,9 @@ function Assessment({ result, demand, onCreateDemand }) {
 
 function Comparison({ project, revisions, base, target, onBase, criterion }) {
   const cmp = useApi(() => api.compare(project, base, target), [project, base, target])
-  const c = cmp.data
+  // Only show a comparison of the revisions picked now, never the previous pair while the new one loads.
+  const c = cmp.data?.base.revision === base && cmp.data?.target.revision === target ? cmp.data : null
+  const commonSamples = c ? c.difference.some((p) => !p.interpolated) : false
   return (
     <section className="card" aria-labelledby="cmp-title" style={{ gap: 20 }}>
       <div className="card-head">
@@ -127,7 +129,7 @@ function Comparison({ project, revisions, base, target, onBase, criterion }) {
         </div>
       </div>
       <ErrorNotice error={cmp.error} onRetry={cmp.reload} />
-      {!c ? <Skeleton height={240} /> : (
+      {!c ? (cmp.error ? null : <Skeleton height={240} />) : (
         <>
           <div className="row">
             <strong>{base} <ArrowIcon dir="right" /> {target}</strong>
@@ -152,7 +154,9 @@ function Comparison({ project, revisions, base, target, onBase, criterion }) {
               <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
                 {c.largest_decrease && <li>Largest decrease at a common sample: <strong className="num">{signedMm(c.largest_decrease.delta_mm)}</strong> at {hz(c.largest_decrease.frequency_hz)}</li>}
                 {c.largest_increase && <li>Largest increase at a common sample: <strong className="num">{signedMm(c.largest_increase.delta_mm)}</strong> at {hz(c.largest_increase.frequency_hz)}</li>}
-                {!c.largest_decrease && !c.largest_increase && <li>No change at the frequencies both revisions sampled.</li>}
+                {!c.largest_decrease && !c.largest_increase && (
+                  <li>{commonSamples ? 'No change at the frequencies both revisions sampled.' : 'The revisions share no sampled frequency, so no change is read directly.'}</li>
+                )}
               </ul>
             </div>
             <div className="stack" style={{ gap: 8 }}>
@@ -160,7 +164,9 @@ function Comparison({ project, revisions, base, target, onBase, criterion }) {
                 Change across frequency ({target} minus {base}); below zero means less displacement.
                 {c.difference.some((p) => p.interpolated) ? ' Hollow points use a straight-line estimate for a frequency only one revision sampled.' : ''}
               </p>
-              <DifferenceChart points={c.difference} criterion={criterion} baseLabel={base} targetLabel={target} />
+              {c.difference.length > 0
+                ? <DifferenceChart points={c.difference} criterion={criterion} baseLabel={base} targetLabel={target} />
+                : <div className="notice">The two revisions cover no common frequency span, so there is no difference curve.</div>}
             </div>
           </div>
         </>
@@ -251,7 +257,10 @@ export default function ProjectPage() {
   const baseResult = all.find((r) => r.revision === base)
   const image = (projects.data ?? []).find((p) => p.name === project)?.image_url
   const demandList = demands.data ?? []
-  const covering = demandList.find((d) => d.status !== 'Resolved' && d.history.some((h) => h.result_id === current?.result_id))
+  // A demand raised from this very revision wins over an older one that also covers it.
+  const active = demandList.filter((d) => d.status !== 'Resolved')
+  const covering = active.find((d) => d.origin?.result_id === current?.result_id)
+    ?? active.find((d) => d.history.some((h) => h.result_id === current?.result_id))
 
   const select = (rev) => setParams({ rev }, { replace: true })
   const setBase = (b) => setParams({ rev: revision, base: b }, { replace: true })
@@ -302,7 +311,8 @@ export default function ProjectPage() {
             </div>
           </div>
           {current ? <ResponseChart criterion={criterion} focus={focus === 'focus'} series={series} />
-            : details.error ? <ErrorNotice error={details.error} onRetry={details.reload} /> : <Skeleton height={400} />}
+            : details.error ? <ErrorNotice error={details.error} onRetry={details.reload} />
+            : trace.error ? null : <Skeleton height={400} />}
           {showTable && current && <DataTable results={tableResults} />}
           <p className="card-foot">
             Dots are simulated samples; lines between them are drawn straight and are not simulated values.
@@ -310,7 +320,7 @@ export default function ProjectPage() {
           </p>
         </section>
         {current ? <Assessment result={current} demand={covering} onCreateDemand={() => setDialog(true)} />
-          : <div className="card"><Skeleton count={6} /></div>}
+          : trace.error ? null : <div className="card"><Skeleton count={6} /></div>}
       </div>
 
       {base && revision && criterion && (

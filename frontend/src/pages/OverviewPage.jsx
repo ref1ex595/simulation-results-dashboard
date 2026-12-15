@@ -47,10 +47,13 @@ export default function OverviewPage() {
       <section className="card" aria-labelledby="matrix-title">
         <h3 id="matrix-title">Assessment matrix</h3>
         <ErrorNotice error={projects.error} onRetry={projects.reload} />
+        <ErrorNotice error={files.error} onRetry={files.reload} />
         {projects.loading && !projects.data ? <Skeleton count={4} /> : list.length === 0 ? (
           <div className="empty">
             <h3>No results yet</h3>
-            <p className="muted">Import the CSV files to fill the database.</p>
+            <p className="muted">
+              {fileProblems ? `${fileProblems} file${fileProblems === 1 ? '' : 's'} could not be imported. See Imports for the reasons.` : 'Import the CSV files to fill the database.'}
+            </p>
             <Link className="btn primary" to="/imports">Go to imports</Link>
           </div>
         ) : (
@@ -78,12 +81,17 @@ export default function OverviewPage() {
                         return (
                           <td key={rev}>
                             {r ? (
-                              <Link className="cell-link num" to={projectPath(p.name, rev)}
-                                aria-label={`${p.name} ${rev}: ${r.status}, peak ${mm(r.peak_magnitude_mm)} at ${hz(r.peak_frequency_hz)}`}>
-                                <StatusBadge status={r.status} />
-                                <span>{mm(r.peak_magnitude_mm)}</span>
-                                <span className="muted">@ {hz(r.peak_frequency_hz)}</span>
-                              </Link>
+                              <>
+                                <Link className="cell-link num" to={projectPath(p.name, rev)}
+                                  aria-label={`${p.name} ${rev}: ${r.status}, peak ${mm(r.peak_magnitude_mm)} at ${hz(r.peak_frequency_hz)}`}>
+                                  <StatusBadge status={r.status} />
+                                  <span>{mm(r.peak_magnitude_mm)}</span>
+                                  <span className="muted">@ {hz(r.peak_frequency_hz)}</span>
+                                </Link>
+                                {failedFiles.has(`${p.name}|${rev}`) && (
+                                  <div><Link to="/imports" className="small neg">Re-import failed; showing the last valid import</Link></div>
+                                )}
+                              </>
                             ) : failedFiles.has(`${p.name}|${rev}`)
                               ? <Link to="/imports" className="small">Import failed, see Imports</Link>
                               : <span className="muted small">No file</span>}
