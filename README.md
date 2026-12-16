@@ -18,7 +18,7 @@ A web dashboard for reviewing frequency-response simulation results. It imports 
 | Create and track a demand | **Create demand** on a failed result; **Demands** table with filters (status, project, latest result), status changes, description edits, history per revision and links back to the origin and to comparisons |
 | Import new or changed files | **Imports** page: **Import CSV files** button (or the command line, below) with a per-file report, and every file on record with its status |
 
-Light and dark themes follow the computer's setting; the **Theme** switch at the bottom of the sidebar (top right on a phone) overrides it. The page you are on, the selected revision, chart options and demand filters are part of the address, so a link or a refresh opens the same view.
+Light and dark themes follow the computer's setting; the **Theme** switch at the bottom of the sidebar (top right in narrower windows) overrides it. The page you are on, the selected revision, chart options and demand filters are part of the address, so a link or a refresh opens the same view.
 
 ## Requirements
 
