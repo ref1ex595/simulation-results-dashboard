@@ -252,7 +252,7 @@ td .stack, th .stack { grid-template-columns: auto; }
    44 x 44. Standalone links (breadcrumbs, table and card links) get the same, so a thumb
    doesn't have to hit a 17 px line of text. Links inside running text are left alone. */
 .btn, .seg-item, .crumbs a, td a, th a, dd a, .summary-item a, p.small > a { position: relative; }
-.btn::after, .seg-item::after, .crumbs a::after, td a:not(.cell-links a)::after, th a::after, dd a::after,
+.btn::after, .seg-item::after, .crumbs a::after, td a:not(.cell-links a, .stacked-link)::after, th a::after, dd a::after,
 .summary-item a::after, p.small > a::after {
   content: ""; position: absolute; left: 50%; top: 50%;
   width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
@@ -359,6 +359,10 @@ dl.pairs dt { color: hsl(var(--muted)); font-size: 13px; font-weight: 500; }
 
 .chips { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
 td .chips { row-gap: var(--s3); }   /* 32 px chips 12 px apart: each 44 px hit area ends where the next begins */
+/* Links stacked in one cell: the invisible 44 px layer would reach over the link above or below.
+   Overview's re-import note gets a real 44 px height instead; demand rows (24 px) sit 44 px apart. */
+.stacked-link { display: inline-block; padding: 12px 0; line-height: 20px; }
+td .chips.demand-rows { row-gap: 20px; }
 /* Two links stacked in one cell: real 44 px rows (an invisible area would cover the neighbour). */
 /* Overview result cells: badge, peak and frequency stay whole, but the frequency may drop to a
    second line when the table is short of room, so the table never scrolls sideways on a laptop. */

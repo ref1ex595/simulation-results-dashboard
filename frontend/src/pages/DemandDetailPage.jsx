@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { useApp } from '../App.jsx'
 import { useApi } from '../useApi.js'
-import { comparePath, dateTime, hz, mm, mmNumber, projectPath, rangeText, signedMm, trimNumber } from '../format.js'
+import { comparePath, dateTime, hz, mm, mmNumber, projectPath, rangeText, signedMmNumber, trimNumber } from '../format.js'
 import { PeakTrendChart } from '../components/LazyCharts.jsx'
 import {
   BlockSkeleton, BusyButton, DemandStatusBadge, ErrorNotice, LinesSkeleton, Loading, Menu, StatusBadge, TrendText,
@@ -192,7 +192,7 @@ function DemandBody({ d, criterion, save }) {
                   <td><StatusBadge status={h.status} /></td>
                   <td className="r">{mmNumber(h.peak_magnitude_mm)}</td>
                   <td className="r">{trimNumber(h.peak_frequency_hz)}</td>
-                  <td className="r">{signedMm(h.margin_mm)}</td>
+                  <td className="r">{signedMmNumber(h.margin_mm)}</td>
                   <td>{h.is_origin ? <span className="muted">origin</span> : <TrendText trend={h.trend_vs_origin} delta={h.delta_vs_origin_mm ?? undefined} />}</td>
                   <td className="r small">{!h.is_origin && d.origin && <Link className="nowrap" to={comparePath(d.project, d.origin.revision, h.revision)}>Compare with {d.origin.revision}</Link>}</td>
                 </tr>

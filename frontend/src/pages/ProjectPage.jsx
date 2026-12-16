@@ -216,7 +216,7 @@ function AcrossRevisions({ project, entries, selected, demands, demandsKnown, on
                   <td className={`r ${changeClass(e.delta_peak_mm)}`}>{e.delta_peak_mm === null ? <span className="muted">{NA}</span> : signedMm(e.delta_peak_mm)}</td>
                   <td><TrendText trend={e.trend} /></td>
                   <td>
-                    <span className="chips">
+                    <span className="chips demand-rows">
                       {covering.length === 0 && <span className="muted small">{demandsKnown ? 'none' : NA}</span>}
                       {covering.map((d) => (
                         <span key={d.id} className="row tight small">

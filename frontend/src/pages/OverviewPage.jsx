@@ -105,7 +105,7 @@ export default function OverviewPage() {
                                     <span>{mm(r.peak_magnitude_mm)}</span>
                                     <span className="muted">at {hz(r.peak_frequency_hz)}</span>
                                   </Link>
-                                  {failed && <Link to="/imports" className="small bad">Re-import failed; last valid import shown</Link>}
+                                  {failed && <Link to="/imports" className="small bad stacked-link">Re-import failed; last valid import shown</Link>}
                                 </div>
                               ) : failed
                                 ? <Link to="/imports" className="small bad">Import failed, see Imports</Link>

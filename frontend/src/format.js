@@ -5,8 +5,10 @@ export const NA = 'n/a'
 const NBSP = ' '
 const LOCALE = 'en-GB'   // the interface is English; dates read "15 Dec 2026, 14:20"
 
-const oneDecimal = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-const signedOneDecimal = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' })
+// Millimetres: one decimal, a second one only when the data has it. With one decimal a 15.04 mm
+// failure read "15.0 mm, Fail" and its margin "0.0 mm"; the verdict must be explained by the number.
+const oneDecimal = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 2 })
+const signedOneDecimal = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 2, signDisplay: 'exceptZero' })
 const upToThree = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 3, useGrouping: false })
 const signedUpToThree = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 3, useGrouping: false, signDisplay: 'exceptZero' })
 const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' })
@@ -31,9 +33,14 @@ export function trimNumber(value) {
   return missing(value) ? NA : upToThree.format(value)
 }
 
-export function signedMm(value) {
+/** +1.2 (no unit), for table columns whose header names the unit. */
+export function signedMmNumber(value) {
   if (missing(value)) return NA
-  return `${signedOneDecimal.format(Math.abs(value) < 1e-9 ? 0 : value)}${NBSP}mm`
+  return signedOneDecimal.format(Math.abs(value) < 1e-9 ? 0 : value)
+}
+
+export function signedMm(value) {
+  return missing(value) ? NA : `${signedMmNumber(value)}${NBSP}mm`
 }
 
 export function signedHz(value) {
