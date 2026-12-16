@@ -244,8 +244,10 @@ export default function ProjectPage() {
   const focus = params.get('range') === 'focus'
   const showOthers = params.get('others') !== 'hide'
   const showTable = params.get('table') === 'show'
+  // Start from the address bar, not `params`: `params` is the copy from the last redraw, so a
+  // second quick click (before the redraw) undid the first one (seen: range=focus came back).
   const setParam = (key, value) => {
-    const next = new URLSearchParams(params)
+    const next = new URLSearchParams(window.location.search)
     if (value === null) next.delete(key)
     else next.set(key, value)
     setParams(next, { replace: true })
@@ -276,7 +278,7 @@ export default function ProjectPage() {
     ?? active.find((d) => d.history.some((h) => h.result_id === current?.result_id))
 
   const select = (rev) => {
-    const next = new URLSearchParams(params)
+    const next = new URLSearchParams(window.location.search)   // see setParam
     next.set('rev', rev)
     next.delete('base')
     setParams(next, { replace: true })

@@ -47,7 +47,8 @@ export default function DemandsPage() {
   const projectNames = (projectsApi.data ?? []).map((p) => p.name)
 
   const setFilter = (key) => (value) => {
-    const next = new URLSearchParams(params)
+    // The address bar, not `params` (last redraw's copy): two quick clicks must not undo each other.
+    const next = new URLSearchParams(window.location.search)
     if (value) next.set(key, value)
     else next.delete(key)
     setParams(next, { replace: true })
