@@ -21,7 +21,7 @@ from .ingest import InputDirectoryError, sync
 
 
 def create_app(database_url: str | None = None, input_dir: Path | None = None,
-               serve_frontend: bool = True) -> FastAPI:
+               serve_frontend: bool = True, frontend_dir: Path | None = None) -> FastAPI:
     app = FastAPI(
         title="Simulation Results Dashboard API",
         description="Frequency-response results imported from CSV, assessed against "
@@ -126,8 +126,10 @@ def create_app(database_url: str | None = None, input_dir: Path | None = None,
         return handle(lambda: services.update_demand(session, demand_id, body))
 
     # ----- built frontend (optional): one server for the demo after `npm run build` -----
-    dist = REPO_ROOT / "frontend" / "dist"
-    if serve_frontend and dist.is_dir():
+    dist = frontend_dir or REPO_ROOT / "frontend" / "dist"
+    # Only a complete build is served: a half-written or emptied dist folder (a build that stopped
+    # midway) used to crash the whole server at start-up, API included.
+    if serve_frontend and (dist / "index.html").is_file() and (dist / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
 
         @app.get("/{path:path}", include_in_schema=False)

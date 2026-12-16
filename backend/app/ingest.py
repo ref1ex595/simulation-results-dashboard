@@ -91,7 +91,8 @@ def discover(input_dir: Path) -> list[DiscoveredFile]:
         if entry.is_file() and entry.suffix.lower() == ".csv":
             found.append(DiscoveredFile(entry, entry.name, None, entry.stem))
         elif entry.is_dir() and not entry.name.startswith("."):
-            for csv_path in sorted(entry.iterdir(), key=lambda p: p.name.lower()):
+            # Exact name breaks ties, so the order (and which of two same-name files wins) is the same on every disk.
+            for csv_path in sorted(entry.iterdir(), key=lambda p: (p.name.lower(), p.name)):
                 if csv_path.is_file() and csv_path.suffix.lower() == ".csv":
                     found.append(DiscoveredFile(csv_path, f"{entry.name}/{csv_path.name}", entry.name, csv_path.stem))
     return found
@@ -159,6 +160,7 @@ def sync(session: Session, input_dir: Path, criterion: Criterion = CRITERION) ->
     report = ImportReport(input_dir=str(input_dir), started_at=utcnow())
     found_files = discover(input_dir)
     seen: set[str] = set()
+    claimed: dict[tuple[str, str], str] = {}   # (revision, project) -> the file that supplies it
 
     for found in found_files:
         seen.add(found.rel_path)
@@ -181,9 +183,27 @@ def sync(session: Session, input_dir: Path, criterion: Criterion = CRITERION) ->
         try:
             raw = found.path.read_bytes()
         except OSError as exc:
-            source.status, source.message = "error", f"Could not read file: {exc}"
+            # Forget the old hash: once the file can be read again it is checked afresh, even if
+            # its bytes never changed (otherwise it stayed "still invalid" with this read error).
+            source.status, source.sha256 = "error", None
+            source.message = f"Could not read file: {exc}"
+            outcome.problems = [source.message]
+            stored = _has_stored_result(session, source)
+            if stored is not None:
+                outcome.message = (f"Previous valid version (imported {stored.imported_at:%Y-%m-%d %H:%M} UTC) "
+                                   "is still shown")
+            continue
+
+        # Two files for the same component and revision (rev1/Bracket.csv and rev1/Bracket.CSV
+        # on a case-sensitive disk) would overwrite each other's result: the first one wins.
+        target = (found.revision, found.project.casefold())
+        if target in claimed:
+            source.status, source.sha256 = "error", None
+            source.message = (f"Another file ({claimed[target]}) already supplies {found.project} "
+                              f"in {found.revision}; remove one of them")
             outcome.problems = [source.message]
             continue
+        claimed[target] = found.rel_path
 
         if not re.search(r"\d", found.revision):
             outcome.warnings.append(

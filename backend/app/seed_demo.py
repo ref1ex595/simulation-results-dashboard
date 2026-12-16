@@ -28,6 +28,11 @@ def seed(session, revision: str | None = None) -> list[str]:
         if first.status == "PASS":
             messages.append(f"skip  {project.name} {first.revision.name}: passes, no demand needed")
             continue
+        if first.status != "FAIL":
+            # Inconclusive: the data does not cover the range, so there may be no peak to quote, and
+            # "reduce the peak" would be the wrong request. A person raises that demand by hand.
+            messages.append(f"skip  {project.name} {first.revision.name}: inconclusive, raise a demand by hand if needed")
+            continue
         body = schemas.DemandCreate(
             project=project.name, revision=first.revision.name,
             description=(f"Reduce {project.name} peak displacement near {first.peak_frequency_hz:g} Hz "
