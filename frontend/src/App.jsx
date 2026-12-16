@@ -196,7 +196,8 @@ export default function App() {
   useScrollRestoration()
 
   // Once the first screen is up, fetch the chart code while the browser is idle.
-  useEffect(() => { whenIdle(() => preloadCharts()) }, [])
+  // A failed early download is fine to ignore: it is forgotten, and the first chart tries again.
+  useEffect(() => { whenIdle(() => preloadCharts().catch(() => {})) }, [])
 
   const dismiss = useCallback((id) => setToasts((t) => t.filter((x) => x.id !== id)), [])
   const toast = useCallback((message, kind = 'info') => {

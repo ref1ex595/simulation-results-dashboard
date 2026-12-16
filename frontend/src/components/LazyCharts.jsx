@@ -2,7 +2,7 @@
 // appear without it; preloadCharts() fetches it while the browser is idle after start-up,
 // so the first chart usually needs no wait at all. Until it arrives, a chart-shaped
 // skeleton holds the space (no layout jump).
-import { lazy, Suspense } from 'react'
+import { Component, lazy, Suspense, useState } from 'react'
 import { BlockSkeleton, useSkeleton } from './ui.jsx'
 
 const load = () => import('./charts.jsx')
@@ -17,19 +17,45 @@ function ChartPlaceholder({ height }) {
 }
 
 const pick = (name) => lazy(() => preloadCharts().then((m) => ({ default: m[name] })))
-const LazyResponse = pick('ResponseChart')
-const LazyDifference = pick('DifferenceChart')
-const LazyPeakTrend = pick('PeakTrendChart')
 
-/** Height of each chart's legend plus plot, so the skeleton matches what replaces it. */
-const wrap = (Component, height) => function ChartLoader(props) {
-  return (
-    <Suspense fallback={<ChartPlaceholder height={height} />}>
-      <Component {...props} />
-    </Suspense>
-  )
+/**
+ * If the chart code cannot be downloaded, only the chart's place shows the problem. Without this
+ * the error reached the top of the app and React cleared the whole page.
+ */
+class ChartBoundary extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <div style={{ minHeight: this.props.height }}>
+        <div className="notice error row between" role="alert">
+          <span className="notice-body">The chart could not be loaded. Check the connection, then try again.</span>
+          <button type="button" className="btn outline compact"
+            onClick={() => { this.props.onRetry(); this.setState({ failed: false }) }}>Try again</button>
+        </div>
+      </div>
+    )
+  }
 }
 
-export const ResponseChart = wrap(LazyResponse, 432)
-export const DifferenceChart = wrap(LazyDifference, 280)
-export const PeakTrendChart = wrap(LazyPeakTrend, 220)
+/** Height of each chart's legend plus plot, so the skeleton matches what replaces it. */
+const wrap = (name, height) => {
+  let shared = pick(name)   // one per chart type, so a chart already loaded never shows a skeleton again
+  return function ChartLoader(props) {
+    // A lazy component that failed stays failed, so a retry makes a fresh one (and later charts use it too).
+    const [Chart, setChart] = useState(() => shared)
+    const retry = () => { shared = pick(name); setChart(() => shared) }
+    return (
+      <ChartBoundary height={height} onRetry={retry}>
+        <Suspense fallback={<ChartPlaceholder height={height} />}>
+          <Chart {...props} />
+        </Suspense>
+      </ChartBoundary>
+    )
+  }
+}
+
+export const ResponseChart = wrap('ResponseChart', 432)
+export const DifferenceChart = wrap('DifferenceChart', 280)
+export const PeakTrendChart = wrap('PeakTrendChart', 220)

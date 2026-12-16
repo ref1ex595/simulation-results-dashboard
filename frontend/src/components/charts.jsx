@@ -52,11 +52,12 @@ function ticksFor(min, max) {
 }
 
 /** A text label on a card-coloured backing, so it stays readable over lines and shading. */
-function TagLabel({ viewBox, value, color, backing }) {
+function TagLabel({ viewBox, value, color, backing, left = false }) {
   if (!viewBox) return null
-  const x = viewBox.x + (viewBox.width ?? 0) + 10
-  const y = viewBox.y + (viewBox.height ?? 0) / 2
   const width = value.length * 6.8 + 12
+  // On the left of the dot when the point is in the right half, so the label never runs off the chart.
+  const x = left ? viewBox.x - 10 - width : viewBox.x + (viewBox.width ?? 0) + 10
+  const y = viewBox.y + (viewBox.height ?? 0) / 2
   return (
     <g>
       <rect x={x} y={y - 12} width={width} height={24} rx={4} fill={backing} fillOpacity={0.94} />
@@ -155,7 +156,8 @@ export function ResponseChart({ series, criterion, focus = false }) {
             )}
             {selected?.peak && selected.peak.f <= maxF && (
               <ReferenceDot x={selected.peak.f} y={selected.peak.m} r={7} fill="none" stroke={c['chart-selected']} strokeWidth={2.5}
-                label={<TagLabel value={`Peak ${mm(selected.peak.m)} @ ${hz(selected.peak.f)}`} color={c.fg} backing={c.card} />} />
+                label={<TagLabel value={`Peak ${mm(selected.peak.m)} @ ${hz(selected.peak.f)}`} color={c.fg} backing={c.card}
+                  left={selected.peak.f > maxF / 2} />} />
             )}
           </LineChart>
         </ResponsiveContainer>
