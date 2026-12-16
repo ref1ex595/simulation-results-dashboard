@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { useApp } from '../App.jsx'
@@ -67,6 +67,13 @@ export default function DemandsPage() {
 
   const list = demands.data ?? []
   const active = Object.entries(filters).filter(([, v]) => v)
+  const filterRow = useRef(null)
+  // The Clear button disappears once clicked, which would drop keyboard focus to the page top:
+  // hand it to the status filter's "All" tab, which is now the selected one.
+  const clearFilters = () => {
+    filterRow.current?.querySelector('[role="tab"][data-value=""]')?.focus()
+    setParams({}, { replace: true })
+  }
 
   return (
     <div className="page">
@@ -86,7 +93,7 @@ export default function DemandsPage() {
             New manual demand…
           </button>
         </div>
-        <div className="row">
+        <div className="row" ref={filterRow}>
           <Segmented label="Status filter" value={filters.status} onChange={setFilter('status')}
             options={[{ value: '', label: 'All' }, ...DEMAND_STATUSES.map((s) => ({ value: s, label: s }))]} />
           <Menu label="Project filter" value={filters.project} onChange={setFilter('project')}
@@ -95,13 +102,13 @@ export default function DemandsPage() {
           <Menu label="Latest result filter" value={filters.latest_status} onChange={setFilter('latest_status')}
             buttonLabel={filters.latest_status ? `Latest: ${filters.latest_status.toLowerCase()}` : 'Any latest result'}
             options={[{ value: '', label: 'Any latest result' }, { value: 'PASS', label: 'Latest passes' }, { value: 'FAIL', label: 'Latest fails' }, { value: 'INCONCLUSIVE', label: 'Latest inconclusive' }]} />
-          {active.length > 0 && <button type="button" className="btn ghost compact" onClick={() => setParams({}, { replace: true })}>Clear filters</button>}
+          {active.length > 0 && <button type="button" className="btn ghost compact" onClick={clearFilters}>Clear filters</button>}
         </div>
         <ErrorNotice error={demands.error} onRetry={demands.reload} />
         <Loading waiting={!demands.data && !demands.error} minHeight={240} skeleton={<TableSkeleton rows={3} cols={[1, 2, 4, 2, 4, 3, 2]} />}>
           {() => list.length === 0 ? (
             <EmptyState icon={<TrayIcon />} title={`No demands ${active.length ? 'match these filters' : 'yet'}`}
-              action={active.length ? <button type="button" className="btn outline" onClick={() => setParams({}, { replace: true })}>Clear filters</button> : null}>
+              action={active.length ? <button type="button" className="btn outline" onClick={clearFilters}>Clear filters</button> : null}>
               {active.length ? 'Clear a filter to see more.' : 'Open a failed result and choose Create demand.'}
             </EmptyState>
           ) : (

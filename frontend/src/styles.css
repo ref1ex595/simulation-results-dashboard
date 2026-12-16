@@ -118,6 +118,8 @@ strong { font-weight: 600; }
 /* Focus ring for keyboard users only: main.jsx adds .kbd on Tab/arrow keys and removes it on pointerdown. */
 :focus { outline: none; }
 .kbd :focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 2px; }
+/* Windows high-contrast mode: always show where focus is, in the system's own colour. */
+@media (forced-colors: active) { :focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; } }
 
 .skip-link {
   position: fixed; left: var(--s4); top: var(--s4); z-index: 100;
@@ -412,6 +414,9 @@ textarea, input[type="text"] {
   padding: var(--s2) var(--s3); width: 100%; min-height: 40px;
 }
 textarea { min-height: 112px; resize: vertical; line-height: 1.5; }
+/* A text field always shows that it has focus, however it got there (a click on Edit focuses it
+   with no keyboard involved, so the .kbd ring would stay hidden). */
+textarea:focus, input[type="text"]:focus { border-color: hsl(var(--accent)); box-shadow: 0 0 0 1px hsl(var(--accent)); }
 [aria-invalid="true"] { border-color: hsl(var(--bad)); }
 .field-error { min-height: 18px; font-size: 12px; color: hsl(var(--bad)); opacity: 0; transition: opacity var(--dur-2); }
 .field-error.on { opacity: 1; }

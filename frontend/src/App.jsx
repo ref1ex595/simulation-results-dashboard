@@ -37,7 +37,7 @@ const whenIdle = (cb) => ('requestIdleCallback' in window ? window.requestIdleCa
  */
 function SideNav({ label, title, items, current, className = '', horizontal = false }) {
   const ref = useRef(null)
-  const place = useSlidingIndicator(ref, '[aria-current="page"]', `${current}|${items.length}`, { horizontalScale: horizontal })
+  const place = useSlidingIndicator(ref, '[aria-current="page"]', `${current}|${items.map((i) => i.key).join()}`, { horizontalScale: horizontal })
   return (
     <nav className={`nav ${className}`} aria-label={label} ref={ref}>
       {title && <div className="nav-title">{title}</div>}
@@ -48,7 +48,8 @@ function SideNav({ label, title, items, current, className = '', horizontal = fa
       {items.map((item) => (
         <Link key={item.key} to={item.to} className="nav-item" aria-current={current === item.key ? 'page' : undefined}>
           {item.icon}{item.label}
-          {item.count ? <span className="nav-count" aria-label={`${item.count} open`}>{item.count}</span> : null}
+          {/* aria-label on a plain span is ignored by most screen readers: spell it out in hidden text. */}
+          {item.count ? <span className="nav-count"><span className="visually-hidden">, </span>{item.count}<span className="visually-hidden"> open</span></span> : null}
         </Link>
       ))}
     </nav>

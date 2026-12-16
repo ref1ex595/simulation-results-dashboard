@@ -14,7 +14,8 @@ export function StatusDot({ status, label = false }) {
   return (
     <>
       <span className={`status-dot ${(status || '').toLowerCase()}`} aria-hidden="true" />
-      {label && status && <span className="visually-hidden">{STATUS_TEXT[status] ?? status}</span>}
+      {/* The comma keeps the word apart from the text that follows ("Fail, Lens", not "FailLens"). */}
+      {label && status && <span className="visually-hidden">{STATUS_TEXT[status] ?? status}, </span>}
     </>
   )
 }
@@ -110,22 +111,28 @@ export function holdPosition(anchor) {
 export function useSlidingIndicator(containerRef, selector, key, { horizontalScale = true } = {}) {
   const [place, setPlace] = useState(null)
   const placed = useRef(false)
+  const last = useRef(null)
   useLayoutEffect(() => {
-    const measure = () => {
+    const measure = (animate) => {
       const box = containerRef.current
       const el = box?.querySelector(selector)
-      if (!box || !el) return setPlace(null)
-      setPlace({
-        transform: horizontalScale
-          ? `translate(${el.offsetLeft}px, ${el.offsetTop}px) scaleX(${el.offsetWidth / 100})`
-          : `translateY(${el.offsetTop}px)`,
-        animate: placed.current,
-      })
+      if (!box || !el) { last.current = null; return setPlace(null) }
+      const transform = horizontalScale
+        ? `translate(${el.offsetLeft}px, ${el.offsetTop}px) scaleX(${el.offsetWidth / 100})`
+        : `translateY(${el.offsetTop}px)`
+      // The observer also reports once when it starts: nothing moved, so leave a running slide alone.
+      if (transform === last.current) return
+      last.current = transform
+      setPlace({ transform, animate: animate && placed.current })
       placed.current = true
     }
-    measure()
-    const observer = new ResizeObserver(measure)
-    if (containerRef.current) observer.observe(containerRef.current)
+    measure(true)   // a new selection slides
+    // Watch every item too, not only the box: a count badge or a late font widens one item and
+    // shifts the rest while the box keeps its size (the top bar's bubble stayed behind, 46 px off).
+    // A size change only jumps: the user did not ask for anything to move.
+    const observer = new ResizeObserver(() => measure(false))
+    const box = containerRef.current
+    if (box) [box, ...box.children].forEach((el) => observer.observe(el))
     return () => observer.disconnect()
   }, [containerRef, selector, key, horizontalScale])
   return place

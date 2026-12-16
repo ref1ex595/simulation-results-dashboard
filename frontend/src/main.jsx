@@ -6,9 +6,10 @@ import '@fontsource-variable/inter/opsz.css'
 import App from './App.jsx'
 import './styles.css'
 
-// Show the focus ring only for keyboard users: Tab/arrows turn it on, a pointer turns it off.
+// Show the focus ring only for keyboard users: Tab/arrows/Escape turn it on, a pointer turns it off.
+// (Escape closes a menu or dialog and sends focus back to its button, which must then show the ring.)
 document.addEventListener('keydown', (e) => {
-  if (['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) document.documentElement.classList.add('kbd')
+  if (['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(e.key)) document.documentElement.classList.add('kbd')
 })
 document.addEventListener('pointerdown', () => document.documentElement.classList.remove('kbd'))
 
