@@ -63,7 +63,9 @@ const THEME_OPTIONS = [
 
 function Sidebar({ projects, themeChoice, setThemeChoice }) {
   const { pathname } = useLocation()
-  const narrow = useMediaQuery('(max-width: 900px)')
+  // Same width as the sidebar-to-top-bar switch in styles.css: below it the 240 px sidebar
+  // left too little room for the tables (they scrolled sideways at 901-1140 px).
+  const narrow = useMediaQuery('(max-width: 1200px)')
   const list = projects ?? []
   const openDemands = list.reduce((n, p) => n + p.open_demands, 0)
   const section = pathname.startsWith('/demands') ? 'demands' : pathname.startsWith('/imports') ? 'imports'

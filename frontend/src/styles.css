@@ -358,8 +358,20 @@ dl.pairs dt { color: hsl(var(--muted)); font-size: 13px; font-weight: 500; }
 .chips { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
 td .chips { row-gap: var(--s3); }   /* 32 px chips 12 px apart: each 44 px hit area ends where the next begins */
 /* Two links stacked in one cell: real 44 px rows (an invisible area would cover the neighbour). */
+/* Overview result cells: badge, peak and frequency stay whole, but the frequency may drop to a
+   second line when the table is short of room, so the table never scrolls sideways on a laptop. */
+.cell-link { flex-wrap: wrap; white-space: normal; row-gap: 0; }
+.cell-link > * { white-space: nowrap; }
+/* Demands table: it measures its own width (a container query), not the window's. When it is
+   too narrow it drops the two columns that repeat something else in the row: Origin (the
+   description and the first chip say it; the Details page shows it in full) and Latest (the
+   last chip). The guide: "hide minor columns or use a detail view", never sideways scroll. */
+.table-wrap.fit { container-type: inline-size; }
+.col-desc { min-width: 240px; }
+/* 1180: the full table needs 1143 px with today's data (measured), plus room for longer text */
+@container (max-width: 1180px) { .col-origin, .col-latest { display: none; } .col-desc { min-width: 180px; } }
 .cell-links { display: grid; }
-.cell-links a { display: block; padding: 12px 0; line-height: 20px; }
+.cell-links a { display: block; padding: 12px 0; line-height: 20px; white-space: nowrap; }
 .history-chip { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; white-space: nowrap; min-height: 32px; }
 
 /* ---------- charts ---------- */
@@ -464,7 +476,7 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.5; }
 @media (max-width: 1240px) {
   .grid-2, .grid-cmp { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 900px) {
+@media (max-width: 1200px) {   /* keep in step with `narrow` in App.jsx */
   .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar {
     position: static; height: auto; overflow: visible; flex-direction: row; align-items: center; gap: var(--s3);

@@ -104,13 +104,13 @@ export default function DemandsPage() {
               {active.length ? 'Clear a filter to see more.' : 'Open a failed result and choose Create demand.'}
             </EmptyState>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap fit">
               <table>
                 <thead>
                   <tr>
                     <th scope="col" className="r">ID</th><th scope="col">Project</th><th scope="col">Description</th>
-                    <th scope="col">Status</th><th scope="col">Origin</th><th scope="col">Result per revision [mm]</th>
-                    <th scope="col">Latest</th><th scope="col"><span className="visually-hidden">Links</span></th>
+                    <th scope="col">Status</th><th scope="col" className="col-origin">Origin</th><th scope="col">Result per revision [mm]</th>
+                    <th scope="col" className="col-latest">Latest</th><th scope="col"><span className="visually-hidden">Links</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -118,14 +118,14 @@ export default function DemandsPage() {
                     <tr key={d.id} className="hoverable">
                       <td className="r"><Link to={`/demands/${d.id}`}>{d.id}</Link></td>
                       <td><Link to={projectPath(d.project)}>{d.project}</Link></td>
-                      <td style={{ minWidth: 240 }}>{d.description}</td>
+                      <td className="col-desc">{d.description}</td>
                       <td>
                         <Menu label={`Status of demand ${d.id}`} value={d.status} onChange={(s) => changeStatus(d, s)}
                           options={DEMAND_STATUSES.map((s) => ({ value: s, label: s }))} />
                       </td>
-                      <td className="small" style={{ minWidth: 220 }}><OriginText demand={d} /></td>
+                      <td className="small col-origin" style={{ minWidth: 220 }}><OriginText demand={d} /></td>
                       <td><HistoryChips demand={d} /></td>
-                      <td>{d.latest ? <span className="row tight nowrap">{d.latest.revision}<StatusBadge status={d.latest.status} /></span> : <span className="muted">n/a</span>}</td>
+                      <td className="col-latest">{d.latest ? <span className="row tight nowrap">{d.latest.revision}<StatusBadge status={d.latest.status} /></span> : <span className="muted">n/a</span>}</td>
                       <td className="small">
                         <div className="cell-links">
                           <Link to={`/demands/${d.id}`}>Details</Link>
