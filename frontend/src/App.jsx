@@ -99,7 +99,18 @@ function Sidebar({ projects, themeChoice, setThemeChoice }) {
   )
 }
 
-function CriterionBar({ criterion }) {
+function CriterionBar({ request }) {
+  const criterion = request.data
+  // Without the criterion no chart can draw its limit, so say so and offer a retry (it was a blank bar).
+  if (request.error) {
+    return (
+      <div className="criterion-bar" role="alert">
+        <span className="label">Review criterion</span>
+        <span>Could not load the criterion, so charts and comparisons are hidden. {request.error.message}</span>
+        <button type="button" className="btn outline compact" onClick={request.reload}>Try again</button>
+      </div>
+    )
+  }
   if (!criterion) return <div className="criterion-bar" />
   return (
     <div className="criterion-bar" role="note" aria-label="Review criterion">
@@ -201,7 +212,7 @@ export default function App() {
       <div className="shell">
         <Sidebar projects={projects.data} themeChoice={themeChoice} setThemeChoice={setThemeChoice} />
         <div className="main">
-          <CriterionBar criterion={criterion.data} />
+          <CriterionBar request={criterion} />
           <main id="main" tabIndex={-1}>
             <Routes>
               <Route path="/" element={<OverviewPage />} />

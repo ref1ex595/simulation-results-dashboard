@@ -41,7 +41,7 @@ function DataTable({ results }) {
   )
 }
 
-function Assessment({ result, demand, onCreateDemand }) {
+function Assessment({ result, demand, demands, onCreateDemand }) {
   const failed = result.status !== 'PASS'
   return (
     <section className="card" aria-labelledby="assessment-title">
@@ -90,7 +90,10 @@ function Assessment({ result, demand, onCreateDemand }) {
 
       <div className="section">
         <h3>Follow-up</h3>
-        {demand ? (
+        {/* Until the demand list has loaded, "no demand covers this" would be a guess: say nothing. */}
+        {demands.error ? <ErrorNotice error={demands.error} onRetry={demands.reload} />
+          : !demands.data ? <p className="small muted" aria-busy="true">Checking demands…</p>
+          : demand ? (
           <>
             <p className="small row tight">
               <Link to={`/demands/${demand.id}`}>Demand {demand.id}</Link><DemandStatusBadge status={demand.status} />
@@ -180,7 +183,7 @@ function Comparison({ project, revisions, base, target, onBase, criterion }) {
   )
 }
 
-function AcrossRevisions({ project, entries, selected, demands, onSelect }) {
+function AcrossRevisions({ project, entries, selected, demands, demandsKnown, onSelect }) {
   return (
     <section className="card" aria-labelledby="across-title">
       <div className="card-head">
@@ -214,7 +217,7 @@ function AcrossRevisions({ project, entries, selected, demands, onSelect }) {
                   <td><TrendText trend={e.trend} /></td>
                   <td>
                     <span className="chips">
-                      {covering.length === 0 && <span className="muted small">none</span>}
+                      {covering.length === 0 && <span className="muted small">{demandsKnown ? 'none' : NA}</span>}
                       {covering.map((d) => (
                         <span key={d.id} className="row tight small">
                           <Link to={`/demands/${d.id}`} onClick={(ev) => ev.stopPropagation()}>Demand {d.id}</Link>
@@ -290,7 +293,8 @@ export default function ProjectPage() {
     ...(showOthers ? all.filter((r) => r !== current && r !== baseResult).map((r) => toSeries(r, 'other')) : []),
   ] : []
   const tableResults = current ? all.filter((r) => series.some((s) => s.key === r.revision)) : []
-  const waitingDetail = !current && !details.error && !trace.error
+  // Stop waiting on an error, and when the project has no revisions at all (nothing will arrive).
+  const waitingDetail = !current && !details.error && !trace.error && !(trace.data && entries.length === 0)
 
   return (
     <div className="page">
@@ -345,7 +349,7 @@ export default function ProjectPage() {
           </p>
         </section>
         <Loading waiting={waitingDetail} minHeight={480} skeleton={<div className="card"><LinesSkeleton lines={6} /></div>}>
-          {() => current && <Assessment result={current} demand={covering} onCreateDemand={() => setDialog(true)} />}
+          {() => current && <Assessment result={current} demand={covering} demands={demands} onCreateDemand={() => setDialog(true)} />}
         </Loading>
       </div>
 
@@ -354,7 +358,7 @@ export default function ProjectPage() {
           onBase={(b) => setParam('base', b)} />
       )}
 
-      {entries.length > 0 && <AcrossRevisions project={project} entries={entries} selected={revision} demands={demandList} onSelect={select} />}
+      {entries.length > 0 && <AcrossRevisions project={project} entries={entries} selected={revision} demands={demandList} demandsKnown={!!demands.data} onSelect={select} />}
 
       {dialog && current && (
         <CreateDemandDialog result={current} onClose={() => setDialog(false)} onCreated={demands.reload} />

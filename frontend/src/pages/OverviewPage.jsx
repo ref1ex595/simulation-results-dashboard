@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { useApp } from '../App.jsx'
 import { useApi } from '../useApi.js'
-import { hz, mm, projectPath } from '../format.js'
+import { hz, mm, NA, projectPath } from '../format.js'
 import { UploadIcon } from '../components/icons.jsx'
 import { EmptyState, ErrorNotice, Loading, PartThumb, StatusBadge, TableSkeleton, TrendText } from '../components/ui.jsx'
 
@@ -25,7 +25,8 @@ export default function OverviewPage() {
   const notPassing = list.filter((p) => p.latest && p.latest.status !== 'PASS').length
   const openDemands = list.reduce((n, p) => n + p.open_demands, 0)
   const fileProblems = fileList.filter((f) => f.status === 'error' || f.status === 'missing').length
-  const ready = projects.data && files.data
+  // Each number waits only for its own data; a failed load shows n/a (the error is shown below), not a skeleton forever.
+  const value = (request, n) => (request.data ? n : request.error ? NA : <ValueSkeleton />)
 
   return (
     <div className="page">
@@ -38,16 +39,16 @@ export default function OverviewPage() {
         <div className="summary">
           <div className="summary-item">
             <span className="label">Components not passing in their latest revision</span>
-            <span className="value">{ready ? notPassing : <ValueSkeleton />} <span className="of">of {list.length}</span></span>
+            <span className="value">{value(projects, notPassing)} <span className="of">of {projects.data ? list.length : NA}</span></span>
           </div>
           <div className="summary-item">
             <span className="label">Open demands</span>
-            <span className="value">{ready ? openDemands : <ValueSkeleton />}</span>
+            <span className="value">{value(projects, openDemands)}</span>
             <Link className="small" to="/demands?status=Open">View open demands</Link>
           </div>
           <div className="summary-item">
             <span className="label">Files with import problems</span>
-            <span className={`value${fileProblems ? ' bad' : ''}`}>{ready ? fileProblems : <ValueSkeleton />}</span>
+            <span className={`value${fileProblems ? ' bad' : ''}`}>{value(files, fileProblems)}</span>
             <Link className="small" to="/imports">{fileProblems ? 'See what went wrong' : 'View imports'}</Link>
           </div>
         </div>
@@ -63,7 +64,8 @@ export default function OverviewPage() {
         <ErrorNotice error={projects.error} onRetry={projects.reload} />
         <ErrorNotice error={files.error} onRetry={files.reload} />
         <Loading waiting={!projects.data && !projects.error} minHeight={240} skeleton={<TableSkeleton rows={3} cols={[2, 2, 2, 2, 1]} />}>
-          {() => list.length === 0 ? (
+          {/* A failed load is not "no results": the error above says what happened. */}
+          {() => !projects.data ? null : list.length === 0 ? (
             <EmptyState icon={<UploadIcon />} title="No results yet"
               action={<Link className="btn primary" to="/imports">Go to imports</Link>}>
               {fileProblems

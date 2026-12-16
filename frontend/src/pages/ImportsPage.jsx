@@ -83,7 +83,8 @@ export default function ImportsPage() {
         </div>
         <ErrorNotice error={files.error} onRetry={files.reload} />
         <Loading waiting={!files.data && !files.error} minHeight={240} skeleton={<TableSkeleton rows={6} cols={[2, 1, 1, 1, 2]} />}>
-          {() => list.length === 0 ? (
+          {/* A failed load is not "no files": the error above says what happened. */}
+          {() => !files.data ? null : list.length === 0 ? (
             <EmptyState icon={<UploadIcon />} title="No files imported yet">Run an import to read the revision folders.</EmptyState>
           ) : (
             <div className="table-wrap">

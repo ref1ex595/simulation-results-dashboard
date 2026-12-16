@@ -106,7 +106,8 @@ export default function DemandsPage() {
         </div>
         <ErrorNotice error={demands.error} onRetry={demands.reload} />
         <Loading waiting={!demands.data && !demands.error} minHeight={240} skeleton={<TableSkeleton rows={3} cols={[1, 2, 4, 2, 4, 3, 2]} />}>
-          {() => list.length === 0 ? (
+          {/* A failed load is not "no demands": the error above says what happened. */}
+          {() => !demands.data ? null : list.length === 0 ? (
             <EmptyState icon={<TrayIcon />} title={`No demands ${active.length ? 'match these filters' : 'yet'}`}
               action={active.length ? <button type="button" className="btn outline" onClick={clearFilters}>Clear filters</button> : null}>
               {active.length ? 'Clear a filter to see more.' : 'Open a failed result and choose Create demand.'}
